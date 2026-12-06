@@ -25,7 +25,9 @@ Built with **Godot 4.5** in 2D, using the Compatibility renderer so it can run i
 
 You need **Godot 4.5+** and **Node.js** (LTS, from nodejs.org).
 
-1. **Start the server.** On the PC that runs the game, open a terminal in the project folder:
+The game connects to the hosted server (`driftmaestro-relay.onrender.com`) by default, so you can skip step 1 and just press ▶. Step 1 is for running your own server on the PC, which gives the lowest lag; then set **Project Settings → driftmaestro/server_url** to `ws://127.0.0.1:8080/ws`.
+
+1. **Start the server (optional).** On the PC that runs the game, open a terminal in the project folder:
    ```
    cd server
    npm install      # first time only
@@ -66,11 +68,7 @@ Straighten up to regain grip.
 Use this to play anywhere without running the server yourself, and to let phones on mobile data or other networks join. It's the same setup as Race2Jesus.
 
 1. **Create the server.** On [render.com](https://render.com), choose **New → Blueprint** and pick this repo. `render.yaml` creates a free web service called `driftmaestro-relay` in the Singapore region. You get an address like `https://driftmaestro-relay.onrender.com`.
-2. **Point the game at it.** In Godot, set **Project Settings → driftmaestro/server_url** to:
-   ```
-   wss://driftmaestro-relay.onrender.com/ws
-   ```
-   Use your service's actual name. Alternatively, run the game with `-- --server=wss://...`.
+2. **Point the game at it.** This is already the default (`wss://driftmaestro-relay.onrender.com/ws` in `scripts/net_host.gd`). If your service has a different name, set **Project Settings → driftmaestro/server_url**.
 3. **Join as usual.** Press ▶. The QR code now points phones to the online address.
 
 **How it behaves:**

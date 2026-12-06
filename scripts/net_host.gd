@@ -8,11 +8,11 @@ extends Node
 ##
 ## If the server isn't running, the TV shows how to start it and keeps retrying.
 
-## Relay server address. Local PC: ws://127.0.0.1:8080/ws
-## Hosted (Render): wss://<your-service>.onrender.com/ws
-## Override without editing: Project Settings > driftmaestro/server_url,
-## or run with  -- --server=wss://...
-@export var server_ws := "ws://127.0.0.1:8080/ws"
+## Relay server address. Default: the hosted server on Render.
+## To use a server on this PC instead (npm start in server/), set
+## Project Settings > driftmaestro/server_url to  ws://127.0.0.1:8080/ws
+## or run with  -- --server=ws://127.0.0.1:8080/ws
+@export var server_ws := "wss://driftmaestro-relay.onrender.com/ws"
 @export var feedback_hz := 20.0
 
 var server_http := ""
