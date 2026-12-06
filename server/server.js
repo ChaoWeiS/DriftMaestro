@@ -141,7 +141,7 @@ const server = http.createServer(async (req, res) => {
 // code -> { host: ws|null, phones: Map<id, ws>, next: number, empty_since }
 const rooms = new Map();
 
-const wss = new WebSocketServer({ server, path: '/ws', perMessageDeflate: false, maxPayload: 4096 });
+const wss = new WebSocketServer({ server, path: '/ws', perMessageDeflate: false, maxPayload: 256 * 1024 });
 
 wss.on('connection', (ws, req) => {
   ws.base = baseUrlFor(req);

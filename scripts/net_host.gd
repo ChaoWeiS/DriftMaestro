@@ -41,6 +41,7 @@ var _http: HTTPRequest
 
 
 func _ready() -> void:
+	game.track_changed.connect(func(): _send_map())
 	if ProjectSettings.has_setting("driftmaestro/server_url"):
 		var configured := String(ProjectSettings.get_setting("driftmaestro/server_url")).strip_edges()
 		if configured != "":
@@ -129,35 +130,50 @@ func _handle(text: String) -> void:
 
 
 func _send_feedback() -> void:
+	var positions := {}
+	var k := 1
+	for pid in game.standings():
+		positions[pid] = k
+		k += 1
 	for id in _net_ids:
 		if not game.players.has(id):
 			continue
 		var car: DriftCar = game.players[id].car
+		var p: Dictionary = game.players[id]
 		_send({
 			"t": "fb", "id": id,
 			"a": snappedf(car.steer_angle / deg_to_rad(car.max_steer_deg), 0.01),
 			"d": 1 if car.drifting else 0,
 			"v": roundi(car.speed * 3.6),
 			"sl": roundi(car.slip_deg),
+			# race: state 0 lobby / 1 countdown / 2 race / 3 results
+			"st": int(game.state),
+			"cd": game.countdown_left(),
+			"lap": game.lap_display(id),
+			"laps": game.laps,
+			"pos": positions.get(id, 0),
+			"n": game.players.size(),
+			"fin": p.finish_pos,
 		})
 
 
-## The arena layout, so the phone can draw the surroundings. Sent once per phone.
-func _send_map(id: String) -> void:
-	var ground = get_node_or_null("../Ground")
-	if ground == null:
+## The track, so the phone can draw the surroundings. Sent to a phone when it
+## joins, and to every phone when the track changes.
+func _send_map(id: String = "") -> void:
+	var t: Track = game.track
+	if t == null:
 		return
-	var cones := []
-	for c: Vector2 in ground.cones:
-		cones.append([snappedf(c.x, 0.1), snappedf(c.y, 0.1)])
-	var arena: Rect2 = ground.ARENA
-	var ring: Vector3 = ground.RING
-	_send({
-		"t": "map", "id": id,
-		"arena": [arena.position.x, arena.position.y, arena.size.x, arena.size.y],
-		"ring": [ring.x, ring.y, ring.z],
-		"cones": cones,
-	})
+	var b := t.bounds
+	var msg := {
+		"t": "map",
+		"name": t.name,
+		"width": t.width,
+		"pts": t.compact_points(),
+		"bounds": [b.position.x, b.position.y, b.size.x, b.size.y],
+	}
+	if id != "":
+		msg["id"] = id
+	_send(msg)
 
 
 ## Every car's position for the phones' surround view (one message to all phones).

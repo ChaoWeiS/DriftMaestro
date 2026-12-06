@@ -83,6 +83,13 @@ var slip_deg := 0.0
 var speed := 0.0                 ## m/s
 var drifting := false
 var drift_score := 0.0
+var on_grass := false            ## set by game.gd from the track each step
+var frozen := false              ## held still (e.g. during the race countdown)
+
+@export_group("Grass")
+@export var grass_grip := 0.45       ## tyre grip multiplier off the track
+@export var grass_engine := 0.6      ## engine power multiplier off the track
+@export var grass_drag := 0.5        ## extra slowing off the track (1/s)
 
 var _wheels := {}
 var _body_mat: ShaderMaterial
@@ -129,6 +136,13 @@ func forward() -> Vector2:
 ## Advance the car by dt seconds. Called by game.gd every rendered frame
 ## (in small sub-steps), so motion is smooth at any screen refresh rate.
 func step(dt: float) -> void:
+	if frozen:
+		velocity = Vector2.ZERO
+		yaw_rate = 0.0
+		speed = 0.0
+		drifting = false
+		_update_visuals()
+		return
 	var fwd := forward()
 	var right := fwd.orthogonal() * -1.0   # +90° = the car's right side (y points down)
 	var v_long := velocity.dot(fwd)
@@ -145,8 +159,10 @@ func step(dt: float) -> void:
 
 	# --- longitudinal
 	var accel := 0.0
+	var gm := grass_grip if on_grass else 1.0
 	if v_long > -0.5:
-		accel += throttle * engine_accel * (1.0 - clampf(v_long / max_speed, 0.0, 1.0))
+		accel += throttle * engine_accel * (grass_engine if on_grass else 1.0) \
+				* (1.0 - clampf(v_long / max_speed, 0.0, 1.0))
 	if brake > 0.0:
 		if v_long > 0.5:
 			accel -= brake * brake_decel
@@ -155,6 +171,8 @@ func step(dt: float) -> void:
 	if handbrake:
 		accel -= signf(v_long) * brake_decel * 0.3
 	accel -= signf(v_long) * rolling_resist + v_long * absf(v_long) * air_drag
+	if on_grass:
+		accel -= v_long * grass_drag
 	var new_long := v_long + accel * dt
 	if signf(new_long) != signf(v_long) and throttle == 0.0 and brake == 0.0:
 		new_long = 0.0   # don't roll backwards from friction alone
@@ -164,7 +182,7 @@ func step(dt: float) -> void:
 	var slip := atan2(v_lat, maxf(absf(v_long), 0.5))
 	slip_deg = rad_to_deg(slip)
 	var target_yaw := v_long * tan(steer_angle) / wheelbase
-	var grip_cap := max_grip_accel / maxf(absf(v_long), 1.0)
+	var grip_cap := max_grip_accel * gm / maxf(absf(v_long), 1.0)
 	# flooring it at big lock asks more than the rear tyres can give: they break loose
 	var power_over := throttle > 0.85 and absf(steer_input) > 0.5 and v_long > 8.0 \
 			and absf(target_yaw) > grip_cap
@@ -179,6 +197,7 @@ func step(dt: float) -> void:
 	elif drifting:
 		# throttle keeps the rear loose; lifting off lets it bite back
 		g = lerpf(grip * 0.5, drift_grip, throttle)
+	g *= gm
 	var speed_before := Vector2(v_long, v_lat).length()
 	var lat_before := v_lat
 	v_lat *= exp(-g * dt)

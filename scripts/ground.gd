@@ -1,60 +1,91 @@
 extends Node2D
-## Draws the arena: asphalt pad, kerbs, a donut circle and some cones.
-## Pure _draw calls, so it costs almost nothing in a browser.
+## Draws the current track: grass, asphalt, white edge lines, red/white kerbs
+## on the corners, the chequered start line, grid boxes and the outer barrier.
+## Drawn once per track with _draw, so it costs almost nothing in a browser.
 
 const M := DriftCar.METRE
-const ARENA := Rect2(0, 0, 160, 100)
-const RING := Vector3(110, 50, 13)   # donut circle: centre x, y and radius (m)
+const GRASS := Color(0.2, 0.42, 0.22)
+const ASPHALT := Color(0.42, 0.43, 0.45)
+const KERB_MIN_CURVE := 1.0 / 70.0    # corners tighter than a 70 m radius get kerbs
 
-var cones: PackedVector2Array = []
+var track: Track
+var show_grid := true
 
 
-func _ready() -> void:
-	var c := Vector2(RING.x, RING.y)
-	for i in 20:
-		var a := TAU * i / 20.0
-		cones.append(c + Vector2(cos(a), sin(a)) * RING.z)
-	cones.append(c)
-	for i in 8:
-		cones.append(Vector2(30 + i * 9.0, 72 + (3.0 if i % 2 == 0 else -3.0)))
+func set_track(t: Track) -> void:
+	track = t
 	queue_redraw()
 
 
 func _draw() -> void:
-	# grass margin is the clear colour; asphalt pad
-	draw_rect(Rect2(ARENA.position * M, ARENA.size * M), Color(0.42, 0.43, 0.45))
-	# subtle tile grid so speed reads on screen
-	var grid := Color(1, 1, 1, 0.045)
-	for gx in range(0, int(ARENA.size.x) + 1, 10):
-		draw_line(Vector2(gx, 0) * M, Vector2(gx, ARENA.size.y) * M, grid, 2.0)
-	for gy in range(0, int(ARENA.size.y) + 1, 10):
-		draw_line(Vector2(0, gy) * M, Vector2(ARENA.size.x, gy) * M, grid, 2.0)
-	# red/white kerbs round the edge
-	var step := 4.0
-	var r := ARENA
-	var x := 0.0
-	var k := 0
-	while x < r.size.x:
-		var col := Color(0.85, 0.15, 0.15) if k % 2 == 0 else Color(0.95, 0.95, 0.95)
-		draw_rect(Rect2(Vector2(x, -1.2) * M, Vector2(step, 1.2) * M), col)
-		draw_rect(Rect2(Vector2(x, r.size.y) * M, Vector2(step, 1.2) * M), col)
-		x += step
-		k += 1
-	var y := 0.0
-	k = 0
-	while y < r.size.y:
-		var col := Color(0.85, 0.15, 0.15) if k % 2 == 0 else Color(0.95, 0.95, 0.95)
-		draw_rect(Rect2(Vector2(-1.2, y) * M, Vector2(1.2, step) * M), col)
-		draw_rect(Rect2(Vector2(r.size.x, y) * M, Vector2(1.2, step) * M), col)
-		y += step
-		k += 1
-	# painted donut circle and start boxes
-	draw_arc(Vector2(RING.x, RING.y) * M, RING.z * M, 0, TAU, 96, Color(1, 1, 1, 0.5), 0.25 * M)
-	for i in 10:
-		var p := Vector2(20 + (i % 5) * 9, 20 + (i / 5) * 8)
-		draw_rect(Rect2((p - Vector2(2.6, 1.3)) * M, Vector2(5.2, 2.6) * M), Color(1, 1, 1, 0.35), false, 3.0)
-	# cones (with a little shadow)
-	for p in cones:
-		draw_circle((p + Vector2(0.15, 0.2)) * M, 0.32 * M, Color(0, 0, 0, 0.3))
-		draw_circle(p * M, 0.3 * M, Color(1.0, 0.45, 0.05))
-		draw_circle(p * M, 0.12 * M, Color(1, 1, 1))
+	if track == null or track.sample_count() < 3:
+		return
+	var b := track.bounds
+	draw_rect(Rect2(b.position * M, b.size * M).grow(600 * M), GRASS.darkened(0.12))
+	draw_rect(Rect2(b.position * M, b.size * M), GRASS)
+
+	var n := track.sample_count()
+	var hw := track.width * 0.5
+	var left := PackedVector2Array()
+	var right := PackedVector2Array()
+	left.resize(n)
+	right.resize(n)
+	for i in n:
+		left[i] = (track.pts[i] + track.normals[i] * hw) * M
+		right[i] = (track.pts[i] - track.normals[i] * hw) * M
+
+	# kerbs first (they stick out a little past the asphalt edge)
+	for i in n:
+		var c := track.curvature[i]
+		if absf(c) < KERB_MIN_CURVE:
+			continue
+		var j := (i + 1) % n
+		var col := Color(0.85, 0.13, 0.13) if (i / 2) % 2 == 0 else Color(0.96, 0.96, 0.96)
+		for s: float in [1.0, -1.0]:
+			var o0: Vector2 = track.normals[i] * s
+			var o1: Vector2 = track.normals[j] * s
+			var q := PackedVector2Array([
+				(track.pts[i] + o0 * (hw - 0.2)) * M, (track.pts[j] + o1 * (hw - 0.2)) * M,
+				(track.pts[j] + o1 * (hw + 1.1)) * M, (track.pts[i] + o0 * (hw + 1.1)) * M])
+			draw_colored_polygon(q, col)
+
+	# asphalt as one strip of quads
+	for i in n:
+		var j := (i + 1) % n
+		draw_colored_polygon(PackedVector2Array([left[i], left[j], right[j], right[i]]), ASPHALT)
+
+	# white edge lines
+	var edge := Color(1, 1, 1, 0.85)
+	var lw := 0.25 * M
+	left.append(left[0])
+	right.append(right[0])
+	draw_polyline(left, edge, lw)
+	draw_polyline(right, edge, lw)
+
+	# chequered start/finish line
+	var start := track.pose_at(0.0)
+	var dir := start.x
+	var side := Vector2(dir.y, -dir.x)
+	var squares := maxi(4, int(track.width))
+	var sq := track.width / squares
+	for row in 2:
+		for k in squares:
+			var col := Color.WHITE if (k + row) % 2 == 0 else Color(0.08, 0.08, 0.08)
+			var a := start.origin + side * (hw - k * sq) + dir * (row * sq)
+			var q := PackedVector2Array([a * M, (a - side * sq) * M, (a - side * sq + dir * sq) * M, (a + dir * sq) * M])
+			draw_colored_polygon(q, col)
+
+	# grid boxes
+	if show_grid:
+		for k in 10:
+			var slot := track.grid_slot(k)
+			var f := slot.x
+			var s := Vector2(f.y, -f.x)
+			var o := slot.origin
+			var box := PackedVector2Array([
+				(o + f * 2.6 + s * 1.3) * M, (o + f * 2.6 - s * 1.3) * M,
+				(o - f * 2.6 - s * 1.3) * M, (o - f * 2.6 + s * 1.3) * M, (o + f * 2.6 + s * 1.3) * M])
+			draw_polyline(box, Color(1, 1, 1, 0.45), 0.15 * M)
+
+	# outer barrier
+	draw_rect(Rect2(b.position * M, b.size * M), Color(0.85, 0.87, 0.9), false, 0.8 * M)

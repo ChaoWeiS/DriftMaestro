@@ -1,0 +1,207 @@
+extends RefCounted
+class_name Track
+## A closed racing track: a smooth loop (Catmull-Rom spline) through a few
+## control points, with one width. Everything is in metres.
+##
+## File format (tracks/*.json, or user://tracks/*.json from the editor):
+##   {"name": "Hairpin Circuit", "width": 14, "points": [[x, y], ...]}
+## The start/finish line is at the first point; cars race towards the second.
+## tools/track_preview.py draws the same curve for checking a layout.
+
+const STEP := 2.0                 # metres between samples along the centreline
+const BUILTIN_DIR := "res://tracks"
+const USER_DIR := "user://tracks"
+
+var name := "Track"
+var width := 14.0
+var control := PackedVector2Array()
+var path := ""                    # file it came from ("" = unsaved)
+
+var pts := PackedVector2Array()   # centreline samples (closed loop)
+var normals := PackedVector2Array()  # unit vector to the left of travel at each sample
+var curvature := PackedFloat32Array()  # 1/radius at each sample (+ = turning left)
+var cum := PackedFloat32Array()   # distance from the start line at each sample
+var length := 0.0
+var bounds := Rect2()
+
+
+# ---------------------------------------------------------------- loading / saving
+static func list_files() -> Array[String]:
+	var out: Array[String] = []
+	for dir in [BUILTIN_DIR, USER_DIR]:
+		var d := DirAccess.open(dir)
+		if d == null:
+			continue
+		var names := Array(d.get_files())
+		names.sort()
+		for f: String in names:
+			# exported games list resources with a .remap suffix
+			f = f.trim_suffix(".remap").trim_suffix(".import")
+			if f.ends_with(".json") and not out.has(dir + "/" + f):
+				out.append(dir + "/" + f)
+	return out
+
+
+static func load_file(file: String) -> Track:
+	var text := FileAccess.get_file_as_string(file)
+	var data = JSON.parse_string(text)
+	if typeof(data) != TYPE_DICTIONARY:
+		push_warning("Track: can't read %s" % file)
+		return null
+	var t := from_dict(data)
+	if t:
+		t.path = file
+	return t
+
+
+static func from_dict(data: Dictionary) -> Track:
+	var raw = data.get("points", [])
+	if typeof(raw) != TYPE_ARRAY or raw.size() < 4:
+		return null
+	var t := Track.new()
+	t.name = String(data.get("name", "Track"))
+	t.width = clampf(float(data.get("width", 14.0)), 6.0, 40.0)
+	var c := PackedVector2Array()
+	for p in raw:
+		c.append(Vector2(float(p[0]), float(p[1])))
+	t.control = c
+	t.rebuild()
+	return t
+
+
+func to_dict() -> Dictionary:
+	var arr := []
+	for p in control:
+		arr.append([snappedf(p.x, 0.1), snappedf(p.y, 0.1)])
+	return {"name": name, "width": width, "points": arr}
+
+
+func save_user() -> String:
+	DirAccess.make_dir_recursive_absolute(USER_DIR)
+	var slug := name.to_lower().strip_edges().replace(" ", "_")
+	var clean := ""
+	for ch in slug:
+		if ch in "abcdefghijklmnopqrstuvwxyz0123456789_-":
+			clean += ch
+	if clean == "":
+		clean = "track"
+	path = "%s/%s.json" % [USER_DIR, clean]
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(to_dict(), " "))
+	return path
+
+
+func is_builtin() -> bool:
+	return path.begins_with(BUILTIN_DIR)
+
+
+# ---------------------------------------------------------------- geometry
+static func _catmull(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, t: float) -> Vector2:
+	var t2 := t * t
+	var t3 := t2 * t
+	return 0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 \
+			+ (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
+
+
+func rebuild() -> void:
+	pts.clear()
+	var n := control.size()
+	for i in n:
+		var p0 := control[(i - 1 + n) % n]
+		var p1 := control[i]
+		var p2 := control[(i + 1) % n]
+		var p3 := control[(i + 2) % n]
+		var steps := maxi(2, ceili(p1.distance_to(p2) / STEP))
+		for k in steps:
+			pts.append(_catmull(p0, p1, p2, p3, float(k) / steps))
+	var m := pts.size()
+	normals.resize(m)
+	curvature.resize(m)
+	cum.resize(m)
+	length = 0.0
+	for i in m:
+		var a := pts[(i - 1 + m) % m]
+		var b := pts[i]
+		var c := pts[(i + 1) % m]
+		var tangent := (c - a).normalized()
+		normals[i] = Vector2(tangent.y, -tangent.x)      # left of travel (y points down)
+		cum[i] = length
+		length += b.distance_to(c)
+		# curvature from the turn between neighbouring segments
+		var a2 := pts[(i - 3 + m) % m]
+		var c2 := pts[(i + 3) % m]
+		var d1 := (b - a2).normalized()
+		var d2 := (c2 - b).normalized()
+		var turn := atan2(d1.cross(d2), d1.dot(d2))
+		curvature[i] = -turn / maxf(a2.distance_to(c2) * 0.5, 0.01)
+	var r := Rect2(pts[0], Vector2.ZERO)
+	for p in pts:
+		r = r.expand(p)
+	bounds = r.grow(width * 0.5 + 30.0)
+
+
+func sample_count() -> int:
+	return pts.size()
+
+
+## Closest centreline segment to `pos`, searching only near `hint` (a sample
+## index from last time) so a figure-8 crossing doesn't make cars jump. Use
+## hint = -1 to search the whole track.
+func nearest(pos: Vector2, hint: int = -1, window: int = 40) -> int:
+	var m := pts.size()
+	var best := 0
+	var best_d := INF
+	var from := 0
+	var count := m
+	if hint >= 0:
+		from = hint - window
+		count = window * 2 + 1
+	for k in count:
+		var i := posmod(from + k, m)
+		var d := _seg_dist2(pos, i)
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+
+func _seg_dist2(pos: Vector2, i: int) -> float:
+	var a := pts[i]
+	var b := pts[(i + 1) % pts.size()]
+	return pos.distance_squared_to(Geometry2D.get_closest_point_to_segment(pos, a, b))
+
+
+func distance_from_centre(pos: Vector2, i: int) -> float:
+	return sqrt(_seg_dist2(pos, i))
+
+
+## Position and heading at a distance along the track (negative = behind the start line).
+func pose_at(dist: float) -> Transform2D:
+	dist = fposmod(dist, length)
+	var i := cum.bsearch(dist) - 1
+	i = clampi(i, 0, pts.size() - 1)
+	var j := (i + 1) % pts.size()
+	var seg := pts[i].distance_to(pts[j])
+	var t := 0.0 if seg <= 0.0 else (dist - cum[i]) / seg
+	var p := pts[i].lerp(pts[j], clampf(t, 0.0, 1.0))
+	var dir := (pts[j] - pts[i]).normalized()
+	return Transform2D(dir.angle(), p)
+
+
+## Starting grid: two columns behind the start line.
+func grid_slot(k: int) -> Transform2D:
+	var row := k / 2
+	var side := -1.0 if k % 2 == 0 else 1.0
+	var pose := pose_at(-8.0 - row * 7.5)
+	var left := Vector2(pose.x.y, -pose.x.x)
+	return Transform2D(pose.get_rotation(), pose.origin + left * side * minf(3.4, width * 0.25))
+
+
+## Sample points for sending to phones: every other sample, rounded.
+func compact_points() -> Array:
+	var out := []
+	for i in range(0, pts.size(), 2):
+		out.append(snappedf(pts[i].x, 0.1))
+		out.append(snappedf(pts[i].y, 0.1))
+	return out

@@ -1,34 +1,95 @@
 extends Node2D
-## Runs a session: spawns a car per player, feeds it inputs, handles car-to-car
-## bumps and the arena walls.
+## Runs a session on a track: a car per player, inputs, bumps, grass, laps
+## and the race itself.
 ##
-## Players come from controllers. Each controller has an id and calls
-## `add_player`, then `set_player_input` every frame, and `remove_player`
-## when it leaves. Keyboard players are built in for testing; the phone
-## controller (via the relay server) will use the same three calls.
+## Race flow:  LOBBY (free driving, players join)  ->  COUNTDOWN (cars on the
+## grid, 3-2-1)  ->  RACE (first to finish the laps wins; the rest get 30 s to
+## finish)  ->  RESULTS  ->  back to LOBBY.
+##
+## Players come from controllers (phones via net_host.gd, or the keyboard):
+## add_player / set_player_input / remove_player.
 
-const ARENA := Rect2(0, 0, 160, 100)      # metres
+signal track_changed
+signal race_state_changed
+
+enum State { LOBBY, COUNTDOWN, RACE, RESULTS }
+
 const PALETTE := [
 	Color(1.0, 0.75, 0.1), Color(0.9, 0.12, 0.15), Color(0.12, 0.45, 0.95), Color(0.15, 0.8, 0.3),
 	Color(0.65, 0.25, 0.9), Color(1.0, 0.45, 0.05), Color(0.1, 0.8, 0.85), Color(0.95, 0.4, 0.7),
 	Color(0.95, 0.95, 0.95), Color(0.2, 0.2, 0.22),
 ]
+const COUNTDOWN_SECS := 3.0
+const FINISH_GRACE := 30.0          # others get this long once the winner is home
+const RESULTS_SECS := 12.0
 
 @onready var cars_root: Node2D = $Cars
-@onready var hud: Label = $HUD/Scores
+@onready var ground: Node2D = $Ground
+@onready var skid_layer: Node2D = $SkidLayer
+@onready var scores: Label = $HUD/Scores
 
-var players := {}   # id -> {car, name}
+var players := {}   # id -> {car, name, idx, cp, laps, lap_start, best, finish_time, finish_pos}
+var track: Track
+var track_files: Array[String] = []
+var track_index := 0
+var laps := 3
+var state := State.LOBBY
+var state_time := 0.0               # seconds in the current state
+var race_time := 0.0
+var finishers: Array[String] = []
 
 # keyboard test players: id -> key map
 const KEYBOARD := {
 	"kb1": {"left": KEY_A, "right": KEY_D, "gas": KEY_W, "brake": KEY_S, "hand": KEY_SPACE, "name": "Keys WASD"},
 	"kb2": {"left": KEY_LEFT, "right": KEY_RIGHT, "gas": KEY_UP, "brake": KEY_DOWN, "hand": KEY_ENTER, "name": "Keys Arrows"},
 }
-var _kb_state := {}   # id -> {steer, throttle, brake}
+var _kb_state := {}
+
+var _center: Label
+var _controls: HBoxContainer
+var _track_label: Label
+var _laps_label: Label
+var _start_button: Button
 
 
 func _ready() -> void:
-	pass   # players arrive from phones (net_host.gd) or the keyboard (F1 / F2)
+	_build_controls()
+	reload_track_list()
+	if not track_files.is_empty():
+		load_track(track_files[0])
+
+
+# ---------------------------------------------------------------- tracks
+func reload_track_list() -> void:
+	track_files = Track.list_files()
+
+
+func load_track(file: String) -> void:
+	var t := Track.load_file(file)
+	if t:
+		set_track(t)
+		track_index = maxi(0, track_files.find(file))
+
+
+func set_track(t: Track) -> void:
+	track = t
+	ground.set_track(t)
+	for c in skid_layer.get_children():
+		c.queue_free()
+	to_lobby()
+	_place_all_on_grid()
+	_update_controls()
+	track_changed.emit()
+
+
+func next_track(step: int) -> void:
+	if state == State.COUNTDOWN or state == State.RACE:
+		return
+	reload_track_list()
+	if track_files.is_empty():
+		return
+	track_index = posmod(track_index + step, track_files.size())
+	load_track(track_files[track_index])
 
 
 # ---------------------------------------------------------------- players
@@ -38,9 +99,12 @@ func add_player(id: String, player_name: String, color: Variant = null) -> Drift
 	var car := DriftCar.new()
 	car.player_name = player_name
 	car.paint_color = color if color != null else _free_colour()
-	car.position = _free_spawn() * DriftCar.METRE
 	cars_root.add_child(car)
-	players[id] = {"car": car, "name": player_name}
+	players[id] = {"car": car, "name": player_name, "idx": 0, "cp": 3, "laps": -1,
+			"lap_start": 0.0, "best": 0.0, "finish_time": 0.0, "finish_pos": 0}
+	_place_on_grid(id, _free_slot())
+	if state == State.COUNTDOWN:
+		car.frozen = true
 	return car
 
 
@@ -62,6 +126,7 @@ func remove_player(id: String) -> void:
 	players[id].car.queue_free()
 	players.erase(id)
 	_kb_state.erase(id)
+	finishers.erase(id)
 
 
 func set_player_input(id: String, steer: float, touching: bool, throttle: float, brake: float, handbrake: bool) -> void:
@@ -69,34 +134,205 @@ func set_player_input(id: String, steer: float, touching: bool, throttle: float,
 		players[id].car.set_inputs(steer, touching, throttle, brake, handbrake)
 
 
-func _free_spawn() -> Vector2:
-	# first start box with no car near it
-	for slot in 10:
-		var p := Vector2(20 + (slot % 5) * 9, 20 + (slot / 5) * 8)
+func _free_slot() -> int:
+	if track == null:
+		return 0
+	for k in 16:
+		var spot := track.grid_slot(k).origin * DriftCar.METRE
 		var clear := true
-		for other in players.values():
-			if other.car.position.distance_to(p * DriftCar.METRE) < 4.0 * DriftCar.METRE:
+		for p in players.values():
+			if p.car.position.distance_to(spot) < 4.0 * DriftCar.METRE:
 				clear = false
 				break
 		if clear:
-			return p
-	return Vector2(randf_range(15, 145), randf_range(15, 85))
+			return k
+	return randi() % 16
 
 
-func reset_all() -> void:
-	var slot := 0
+func _place_on_grid(id: String, slot: int) -> void:
+	if track == null:
+		return
+	var p: Dictionary = players[id]
+	var car: DriftCar = p.car
+	var pose := track.grid_slot(slot)
+	car.position = pose.origin * DriftCar.METRE
+	car.rotation = pose.get_rotation()
+	car.velocity = Vector2.ZERO
+	car.yaw_rate = 0.0
+	car.steer_angle = 0.0
+	car.drift_score = 0.0
+	p.idx = track.nearest(pose.origin)
+	p.cp = 3            # next thing to cross is the start line
+	p.laps = -1         # crossing it starts lap 1
+	p.lap_start = race_time
+	p.finish_time = 0.0
+	p.finish_pos = 0
+
+
+func _place_all_on_grid() -> void:
+	var k := 0
 	for id in players:
-		var car: DriftCar = players[id].car
-		car.position = Vector2(20 + (slot % 5) * 9, 20 + (slot / 5) * 8) * DriftCar.METRE
-		car.rotation = 0.0
-		car.velocity = Vector2.ZERO
-		car.yaw_rate = 0.0
-		car.drift_score = 0.0
-		slot += 1
+		_place_on_grid(id, k)
+		k += 1
+
+
+# ---------------------------------------------------------------- race flow
+func start_race() -> void:
+	if track == null or players.is_empty():
+		return
+	for c in skid_layer.get_children():
+		c.queue_free()
+	finishers.clear()
+	race_time = 0.0
+	# grid order: random for now
+	var ids := players.keys()
+	ids.shuffle()
+	for k in ids.size():
+		_place_on_grid(ids[k], k)
+		players[ids[k]].car.frozen = true
+	_set_state(State.COUNTDOWN)
+
+
+func to_lobby() -> void:
+	for p in players.values():
+		p.car.frozen = false
+	_set_state(State.LOBBY)
+
+
+func _set_state(s: State) -> void:
+	state = s
+	state_time = 0.0
+	_update_controls()
+	race_state_changed.emit()
+
+
+func _update_race(dt: float) -> void:
+	state_time += dt
+	match state:
+		State.COUNTDOWN:
+			if state_time >= COUNTDOWN_SECS:
+				race_time = 0.0
+				for p in players.values():
+					p.car.frozen = false
+					p.lap_start = 0.0
+				_set_state(State.RACE)
+		State.RACE:
+			race_time += dt
+			var everyone_done := true
+			for id in players:
+				if players[id].finish_pos == 0:
+					everyone_done = false
+			if everyone_done or (not finishers.is_empty() and race_time - players[finishers[0]].finish_time > FINISH_GRACE):
+				_set_state(State.RESULTS)
+		State.RESULTS:
+			if state_time >= RESULTS_SECS:
+				to_lobby()
+
+
+## Follow each car along the track: which bit of track it's on, grass or not,
+## checkpoints and laps.
+func _track_cars() -> void:
+	if track == null:
+		return
+	var n := track.sample_count()
+	var hw := track.width * 0.5
+	for id in players:
+		var p: Dictionary = players[id]
+		var car: DriftCar = p.car
+		var pos := car.position / DriftCar.METRE
+		var idx := track.nearest(pos, p.idx, 30)
+		var dist := track.distance_from_centre(pos, idx)
+		if dist > track.width * 2.5:
+			idx = track.nearest(pos)       # lost (far off on the grass): search everywhere
+			dist = track.distance_from_centre(pos, idx)
+		car.on_grass = dist > hw + 0.4
+		var prev: int = p.idx
+		p.idx = idx
+		if state != State.RACE or p.finish_pos != 0:
+			continue
+		# checkpoints a third and two thirds round, then the line
+		var f := float(idx) / n
+		if p.cp == 1 and f > 0.30 and f < 0.50:
+			p.cp = 2
+		elif p.cp == 2 and f > 0.63 and f < 0.85:
+			p.cp = 3
+		elif p.cp == 3 and float(prev) / n > 0.8 and f < 0.2:
+			p.laps += 1
+			p.cp = 1
+			if p.laps >= 1:
+				var lap_time: float = race_time - p.lap_start
+				if p.best == 0.0 or lap_time < p.best:
+					p.best = lap_time
+			p.lap_start = race_time
+			if p.laps >= laps:
+				finishers.append(id)
+				p.finish_pos = finishers.size()
+				p.finish_time = race_time
+
+
+## Race order: finishers first, then by laps done and distance round the lap.
+func standings() -> Array:
+	var ids := players.keys()
+	var n := float(track.sample_count()) if track else 1.0
+	ids.sort_custom(func(a, b):
+		var pa: Dictionary = players[a]
+		var pb: Dictionary = players[b]
+		if pa.finish_pos != 0 or pb.finish_pos != 0:
+			if pa.finish_pos == 0:
+				return false
+			if pb.finish_pos == 0:
+				return true
+			return pa.finish_pos < pb.finish_pos
+		return _progress(pa, n) > _progress(pb, n))
+	return ids
+
+
+func _progress(p: Dictionary, n: float) -> float:
+	var frac := float(p.idx) / n
+	if p.cp == 3 and frac < 0.5:
+		frac = 0.0                     # crossed the line backwards: doesn't count
+	if p.cp == 3 and p.laps < 0 and frac > 0.5:
+		frac -= 1.0                    # still behind the start line on the grid
+	return p.laps + frac
+
+
+func countdown_left() -> int:
+	return ceili(COUNTDOWN_SECS - state_time) if state == State.COUNTDOWN else 0
+
+
+## Lap shown to players: 1..laps while racing.
+func lap_display(id: String) -> int:
+	var p: Dictionary = players[id]
+	return clampi(p.laps + 1, 1, laps)
+
+
+func race_position(id: String) -> int:
+	return standings().find(id) + 1
 
 
 # ---------------------------------------------------------------- frame
+const MAX_STEP := 1.0 / 120.0
+
+func _process(dt: float) -> void:
+	# Simulate every rendered frame (split into small steps) rather than at a
+	# fixed physics rate: no stepping/judder on 120-144 Hz screens.
+	dt = minf(dt, 0.1)
+	_read_keyboards(dt)
+	var n := maxi(1, ceili(dt / MAX_STEP))
+	var h := dt / n
+	for i in n:
+		_track_cars()
+		for car: DriftCar in cars_root.get_children():
+			car.step(h)
+		_collide_cars()
+		_walls()
+	_update_race(dt)
+	_update_hud()
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if $Editor.editing:
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_F1:
@@ -109,35 +345,15 @@ func _unhandled_input(event: InputEvent) -> void:
 					remove_player("kb2")
 				else:
 					add_player("kb2", KEYBOARD.kb2.name)
+			KEY_F5:
+				_on_start_pressed()
+			KEY_BRACKETLEFT:
+				next_track(-1)
+			KEY_BRACKETRIGHT:
+				next_track(1)
 			KEY_R:
-				reset_all()
-
-
-const MAX_STEP := 1.0 / 120.0
-
-func _process(dt: float) -> void:
-	# Simulate every rendered frame (split into small steps) rather than at a
-	# fixed physics rate: no stepping/judder on 120-144 Hz screens.
-	dt = minf(dt, 0.1)
-	_read_keyboards(dt)
-	var n := maxi(1, ceili(dt / MAX_STEP))
-	var h := dt / n
-	for i in n:
-		for car: DriftCar in cars_root.get_children():
-			car.step(h)
-		_collide_cars()
-		_walls()
-	_update_scores()
-
-
-func _update_scores() -> void:
-	var lines: PackedStringArray = []
-	var ranked := players.values()
-	ranked.sort_custom(func(a, b): return a.car.drift_score > b.car.drift_score)
-	for p in ranked:
-		var car: DriftCar = p.car
-		lines.append("%s   %d   %s" % [p.name, roundi(car.drift_score), "DRIFT!" if car.drifting else ""])
-	hud.text = "\n".join(lines)
+				if state == State.LOBBY:
+					_place_all_on_grid()
 
 
 func _read_keyboards(dt: float) -> void:
@@ -196,12 +412,132 @@ func _collide_cars() -> void:
 
 
 func _walls() -> void:
+	if track == null:
+		return
+	var arena := track.bounds
 	for car: DriftCar in cars_root.get_children():
 		var p := car.position / DriftCar.METRE
-		if p.x < ARENA.position.x + 1.5 or p.x > ARENA.end.x - 1.5:
-			p.x = clampf(p.x, ARENA.position.x + 1.5, ARENA.end.x - 1.5)
+		if p.x < arena.position.x + 1.5 or p.x > arena.end.x - 1.5:
+			p.x = clampf(p.x, arena.position.x + 1.5, arena.end.x - 1.5)
 			car.velocity.x *= -0.4
-		if p.y < ARENA.position.y + 1.5 or p.y > ARENA.end.y - 1.5:
-			p.y = clampf(p.y, ARENA.position.y + 1.5, ARENA.end.y - 1.5)
+		if p.y < arena.position.y + 1.5 or p.y > arena.end.y - 1.5:
+			p.y = clampf(p.y, arena.position.y + 1.5, arena.end.y - 1.5)
 			car.velocity.y *= -0.4
 		car.position = p * DriftCar.METRE
+
+
+# ---------------------------------------------------------------- TV screen
+func _update_hud() -> void:
+	var lines: PackedStringArray = []
+	var title := track.name if track else "No track"
+	match state:
+		State.LOBBY:
+			lines.append("%s  ·  free driving" % title)
+		State.COUNTDOWN, State.RACE:
+			lines.append("%s  ·  %d laps  ·  %s" % [title, laps, _fmt_time(race_time)])
+		State.RESULTS:
+			lines.append("%s  ·  results" % title)
+	var pos := 1
+	for id in standings():
+		var p: Dictionary = players[id]
+		var status := ""
+		if state == State.RACE or state == State.COUNTDOWN:
+			status = "finished" if p.finish_pos != 0 else "lap %d/%d" % [lap_display(id), laps]
+		elif state == State.RESULTS:
+			status = _fmt_time(p.finish_time) if p.finish_pos != 0 else "DNF"
+		var best := "   best %s" % _fmt_time(p.best) if p.best > 0.0 else ""
+		lines.append("%d. %s   %s%s" % [pos, p.name, status, best])
+		pos += 1
+	scores.text = "\n".join(lines)
+
+	match state:
+		State.COUNTDOWN:
+			_center.text = str(ceili(COUNTDOWN_SECS - state_time))
+		State.RACE:
+			_center.text = "GO!" if race_time < 1.0 else ""
+		State.RESULTS:
+			var winner := ""
+			if not finishers.is_empty() and players.has(finishers[0]):
+				winner = "%s wins!" % players[finishers[0]].name
+			_center.text = winner
+		_:
+			_center.text = ""
+
+
+static func _fmt_time(t: float) -> String:
+	return "%d:%05.2f" % [int(t) / 60, fmod(t, 60.0)]
+
+
+func _build_controls() -> void:
+	var hud: CanvasLayer = $HUD
+	_center = Label.new()
+	_center.set_anchors_preset(Control.PRESET_CENTER)
+	_center.offset_left = -500
+	_center.offset_right = 500
+	_center.offset_top = -120
+	_center.offset_bottom = 120
+	_center.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_center.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_center.add_theme_font_size_override("font_size", 140)
+	_center.add_theme_constant_override("outline_size", 24)
+	_center.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	hud.add_child(_center)
+
+	_controls = HBoxContainer.new()
+	_controls.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_controls.offset_left = 24
+	_controls.offset_top = -120
+	_controls.offset_bottom = -64
+	_controls.add_theme_constant_override("separation", 10)
+	hud.add_child(_controls)
+
+	_add_button("◀", func(): next_track(-1))
+	_track_label = Label.new()
+	_track_label.custom_minimum_size = Vector2(240, 0)
+	_track_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_track_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_track_label.add_theme_font_size_override("font_size", 22)
+	_controls.add_child(_track_label)
+	_add_button("▶", func(): next_track(1))
+	_add_button("−", func(): _change_laps(-1))
+	_laps_label = Label.new()
+	_laps_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_laps_label.add_theme_font_size_override("font_size", 22)
+	_controls.add_child(_laps_label)
+	_add_button("+", func(): _change_laps(1))
+	_start_button = _add_button("Start race", _on_start_pressed)
+	_add_button("Track editor", func(): $Editor.open(track))
+
+
+func _add_button(text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE     # keep the keyboard for driving
+	b.add_theme_font_size_override("font_size", 22)
+	b.custom_minimum_size = Vector2(56, 52)
+	b.pressed.connect(cb)
+	_controls.add_child(b)
+	return b
+
+
+func _change_laps(d: int) -> void:
+	if state == State.LOBBY or state == State.RESULTS:
+		laps = clampi(laps + d, 1, 20)
+		_update_controls()
+
+
+func _on_start_pressed() -> void:
+	match state:
+		State.LOBBY, State.RESULTS:
+			start_race()
+		State.COUNTDOWN, State.RACE:
+			to_lobby()
+			_place_all_on_grid()
+
+
+func _update_controls() -> void:
+	if _track_label == null:
+		return
+	_track_label.text = track.name if track else "-"
+	_laps_label.text = "%d laps" % laps
+	_start_button.text = "Stop race" if state == State.COUNTDOWN or state == State.RACE else "Start race"

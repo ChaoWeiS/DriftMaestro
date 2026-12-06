@@ -44,6 +44,12 @@
   #driftBadge { position: absolute; left: 50%; top: max(8px, env(safe-area-inset-top)); transform: translateX(-50%); padding: 6px 16px; border-radius: 99px;
     background: var(--paint); color: #111; font-size: 18px; letter-spacing: 2px; opacity: 0; transition: opacity .15s; }
   #driftBadge.on { opacity: 1; }
+  #race { position: absolute; left: 12px; top: calc(max(10px, env(safe-area-inset-top)) + 26px); font-size: 22px;
+    text-shadow: 0 2px 4px #000; font-variant-numeric: tabular-nums; }
+  #race small { display: block; font-size: 13px; color: #d0d4dc; }
+  #big { position: absolute; left: 0; right: 0; top: 34%; text-align: center; font-size: 84px; font-weight: 800;
+    text-shadow: 0 4px 12px #000; pointer-events: none; }
+  #big.small { font-size: 34px; }
   #status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #000a;
     font-size: 18px; text-align: center; padding: 20px; }
 
@@ -87,6 +93,8 @@
     <div id="tag"><i></i><span id="me"></span></div>
     <div id="speed"><span id="kmh">0</span><small>km/h</small></div>
     <div id="driftBadge">DRIFT</div>
+    <div id="race"></div>
+    <div id="big"></div>
     <div id="status" class="hidden"></div>
   </div>
   <div id="cockpit">
@@ -107,7 +115,6 @@
 "use strict";
 // ------------------------------------------------------------------ settings
 const WHEEL_LOCK_DEG = 270;    // turn the on-screen wheel this far (3/4 of a turn) for full lock
-const PEDAL_TRAVEL = 0.12;     // fraction of screen height for a full pedal press
 const SEND_MS = 16;            // ~60 inputs per second
 const MAX_STEER_DEG = 38;      // matches the car's max_steer_deg
 
@@ -171,7 +178,8 @@ function connect() {
         onFeedback();
         break;
       case 'map':
-        arena = m;
+        setTrack(m);
+        skids.length = 0; skidNow.clear();
         break;
       case 'w':
         onWorld(m.c || []);
@@ -257,17 +265,18 @@ addEventListener('resize', layoutWheel);
 
 // ------------------------------------------------------------------ pedals
 function pedal(el, key) {
-  let ptr = null, startY = 0;
+  // how hard = where your thumb is on the pedal: top = barely, bottom = flat out
+  let ptr = null;
+  const depth = e => {
+    const r = el.getBoundingClientRect();
+    return clamp((e.clientY - r.top - r.height * 0.08) / (r.height * 0.84), 0.05, 1);
+  };
   el.addEventListener('pointerdown', e => {
     if (ptr !== null) return;
-    ptr = e.pointerId; capture(el, ptr); startY = e.clientY;
-    input[key] = 0.08;   // a touch already rests on the pedal a little
-    buzz(8);
+    ptr = e.pointerId; capture(el, ptr);
+    input[key] = depth(e);
   });
-  el.addEventListener('pointermove', e => {
-    if (e.pointerId !== ptr) return;
-    input[key] = clamp(0.08 + (e.clientY - startY) / (innerHeight * PEDAL_TRAVEL), 0, 1);   // slide down = press
-  });
+  el.addEventListener('pointermove', e => { if (e.pointerId === ptr) input[key] = depth(e); });
   const up = e => { if (e.pointerId === ptr) { ptr = null; input[key] = 0; } };
   el.addEventListener('pointerup', up);
   el.addEventListener('pointercancel', up);
@@ -292,10 +301,25 @@ function drawPedals() {
 }
 
 // ------------------------------------------------------------------ haptics
-function buzz(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
+function buzz(ms) {}   // vibration turned off (felt odd); kept as a hook
 let wasDrifting = 0, lastRumble = 0;
+const ordinal = n => { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
 function onFeedback() {
   $('kmh').textContent = Math.round(fb.v || 0);
+  // race info: 0 lobby, 1 countdown, 2 racing, 3 results
+  const st = fb.st || 0, big = $('big');
+  big.classList.remove('small');
+  if (st === 2 && !fb.fin) {
+    $('race').innerHTML = `P${fb.pos}<small>of ${fb.n}  ·  lap ${fb.lap}/${fb.laps}</small>`;
+  } else if (st === 1) {
+    $('race').innerHTML = `<small>${trackName}  ·  ${fb.laps} laps</small>`;
+  } else {
+    $('race').innerHTML = trackName ? `<small>${trackName}${st === 0 ? '  ·  free driving' : ''}</small>` : '';
+  }
+  if (st === 1) big.textContent = fb.cd || '';
+  else if (st === 2 && fb.fin) { big.textContent = `You finished ${ordinal(fb.fin)}!`; big.classList.add('small'); }
+  else if (st === 3) { big.textContent = fb.fin ? `${ordinal(fb.fin)} place` : 'Race over'; big.classList.add('small'); }
+  else big.textContent = '';
   $('driftBadge').classList.toggle('on', !!fb.d);
   const now = performance.now();
   if (fb.d && !wasDrifting) buzz(40);
@@ -315,7 +339,8 @@ const bodyImg = img('body.png'), maskImg = img('paint_mask.png'), wheelImg = img
 const PPM = 128, PAINT_LUMA = 0.7595;
 const WHEELS = [[1.3016, -0.8055], [1.3016, 0.8055], [-1.0947, -0.8055], [-1.0947, 0.8055]];
 const SPREAD = 0.075;
-let arena = null;                         // {arena:[x,y,w,h], ring:[cx,cy,r], cones:[[x,y]...]}
+let arena = null;                         // track geometry for drawing (see setTrack)
+let trackName = '';
 const cars = new Map();                   // id -> latest state + smoothed display pose
 const painted = new Map();                // colour hex -> tinted body canvas
 let camAngle = null, camX = 0, camY = 0;
@@ -411,35 +436,76 @@ function drawView(now, dt) {
   for (const [id, o] of sorted) drawCar(o, id === myId);
 }
 
+// Build the track outline once: centreline -> left/right edges, kerbs on corners.
+function setTrack(m) {
+  trackName = m.name || '';
+  const c = [];
+  for (let i = 0; i + 1 < m.pts.length; i += 2) c.push([m.pts[i], m.pts[i + 1]]);
+  const n = c.length, hw = m.width / 2, L = [], R = [], kerbs = [];
+  const nrm = [];
+  for (let i = 0; i < n; i++) {
+    const a = c[(i - 1 + n) % n], b = c[(i + 1) % n];
+    let tx = b[0] - a[0], ty = b[1] - a[1]; const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
+    nrm.push([ty, -tx]);
+    L.push([c[i][0] + ty * hw, c[i][1] - tx * hw]); R.push([c[i][0] - ty * hw, c[i][1] + tx * hw]);
+  }
+  for (let i = 0; i < n; i++) {   // curvature from neighbouring directions
+    const a = c[(i - 2 + n) % n], b = c[i], d = c[(i + 2) % n];
+    const d1 = Math.atan2(b[1] - a[1], b[0] - a[0]), d2 = Math.atan2(d[1] - b[1], d[0] - b[0]);
+    const turn = Math.abs(Math.atan2(Math.sin(d2 - d1), Math.cos(d2 - d1)));
+    const span = Math.hypot(d[0] - a[0], d[1] - a[1]) / 2 || 1;
+    if (turn / span > 1 / 70) kerbs.push(i);
+  }
+  const p0 = c[0], p1 = c[1];
+  arena = { c, L, R, kerbs, nrm, hw, bounds: m.bounds, start: [p0, Math.atan2(p1[1] - p0[1], p1[0] - p0[0])] };
+  document.title = 'DriftMaestro – ' + trackName;
+}
+
 function drawArena() {
   if (!arena) return;
-  const [ax, ay, aw, ah] = arena.arena;
-  ctx.fillStyle = '#6b6e73'; ctx.fillRect(ax, ay, aw, ah);
-  // tile grid so speed reads
-  ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 0.12;
+  const { c, L, R, kerbs, nrm, hw, bounds } = arena, n = c.length;
+  if (bounds) {
+    ctx.fillStyle = '#2c5e33'; ctx.fillRect(bounds[0] - 500, bounds[1] - 500, bounds[2] + 1000, bounds[3] + 1000);
+    ctx.fillStyle = '#33693a'; ctx.fillRect(bounds[0], bounds[1], bounds[2], bounds[3]);
+    ctx.strokeStyle = '#d9dde6'; ctx.lineWidth = 0.8; ctx.strokeRect(bounds[0], bounds[1], bounds[2], bounds[3]);
+  }
+  // kerbs (red/white, a bit wider than the road)
+  for (const i of kerbs) {
+    const j = (i + 1) % n;
+    ctx.fillStyle = (Math.floor(i / 1) % 2) ? '#f2f2f2' : '#d92121';
+    for (const s of [1, -1]) {
+      ctx.beginPath();
+      ctx.moveTo(c[i][0] + nrm[i][0] * s * (hw - 0.2), c[i][1] + nrm[i][1] * s * (hw - 0.2));
+      ctx.lineTo(c[j][0] + nrm[j][0] * s * (hw - 0.2), c[j][1] + nrm[j][1] * s * (hw - 0.2));
+      ctx.lineTo(c[j][0] + nrm[j][0] * s * (hw + 1.1), c[j][1] + nrm[j][1] * s * (hw + 1.1));
+      ctx.lineTo(c[i][0] + nrm[i][0] * s * (hw + 1.1), c[i][1] + nrm[i][1] * s * (hw + 1.1));
+      ctx.fill();
+    }
+  }
+  // asphalt: the band between the two edges
+  ctx.fillStyle = '#6b6e73';
   ctx.beginPath();
-  for (let x = ax; x <= ax + aw; x += 10) { ctx.moveTo(x, ay); ctx.lineTo(x, ay + ah); }
-  for (let y = ay; y <= ay + ah; y += 10) { ctx.moveTo(ax, y); ctx.lineTo(ax + aw, y); }
-  ctx.stroke();
-  // kerbs
-  ctx.lineWidth = 1.2;
-  for (const [col, off] of [['#d92626', 0], ['#f2f2f2', 4]]) {
-    ctx.strokeStyle = col; ctx.setLineDash([4, 4]); ctx.lineDashOffset = off;
-    ctx.strokeRect(ax - 0.6, ay - 0.6, aw + 1.2, ah + 1.2);
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    ctx.moveTo(L[i][0], L[i][1]); ctx.lineTo(L[j][0], L[j][1]); ctx.lineTo(R[j][0], R[j][1]); ctx.lineTo(R[i][0], R[i][1]); ctx.closePath();
   }
-  ctx.setLineDash([]);
-  // donut ring
-  if (arena.ring) {
-    const [cx, cy, r] = arena.ring;
-    ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 0.25;
-    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.fill();
+  // white edge lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 0.25;
+  for (const E of [L, R]) {
+    ctx.beginPath(); ctx.moveTo(E[0][0], E[0][1]);
+    for (let i = 1; i <= n; i++) ctx.lineTo(E[i % n][0], E[i % n][1]);
+    ctx.stroke();
   }
-  // cones
-  for (const [x, y] of arena.cones || []) {
-    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.arc(x + 0.15, y + 0.2, 0.32, 0, 7); ctx.fill();
-    ctx.fillStyle = '#ff730d'; ctx.beginPath(); ctx.arc(x, y, 0.3, 0, 7); ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 0.12, 0, 7); ctx.fill();
-  }
+  // chequered start line
+  const [[sx, sy], ang] = arena.start, sq = (hw * 2) / Math.max(4, Math.round(hw * 2));
+  ctx.save(); ctx.translate(sx, sy); ctx.rotate(ang);
+  for (let row = 0; row < 2; row++)
+    for (let k = 0; k * sq < hw * 2 - 0.01; k++) {
+      ctx.fillStyle = (k + row) % 2 ? '#141414' : '#ffffff';
+      ctx.fillRect(row * sq, -hw + k * sq, sq, sq);
+    }
+  ctx.restore();
 }
 
 // skid marks: laid behind the rear wheels of any car the game says is sliding

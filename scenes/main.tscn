@@ -1,9 +1,10 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scripts/game.gd" id="1_game"]
 [ext_resource type="Script" path="res://scripts/ground.gd" id="2_ground"]
 [ext_resource type="Script" path="res://scripts/broadcast_camera.gd" id="3_cam"]
 [ext_resource type="Script" path="res://scripts/net_host.gd" id="4_net"]
+[ext_resource type="Script" path="res://scripts/track_editor.gd" id="5_editor"]
 
 [sub_resource type="LabelSettings" id="ScoreText"]
 font_size = 30
@@ -50,8 +51,11 @@ offset_top = -56.0
 offset_right = 1600.0
 offset_bottom = -20.0
 grow_vertical = 0
-text = "Join with your phone   ·   Keyboard test: F1 (WASD + Space), F2 (arrows + Enter)   ·   R: reset   ·   Tab: hide join panel"
+text = "Keyboard test: F1 (WASD + Space), F2 (arrows + Enter)   ·   F5 start/stop race   ·   [ ] change track   ·   Tab hide join panel"
 label_settings = SubResource("HintText")
 
 [node name="NetHost" type="Node" parent="."]
 script = ExtResource("4_net")
+
+[node name="Editor" type="Node2D" parent="."]
+script = ExtResource("5_editor")

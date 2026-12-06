@@ -21,6 +21,46 @@ Built with **Godot 4.5** in 2D, using the Compatibility renderer so it can run i
 - Personal cars: paint and decals saved on the phone, so they join any race you enter.
 - Many players at once, in the same room first and remote later.
 
+## Racing
+
+Pick a track with ◀ ▶ at the bottom of the TV, set the laps with − / +, and press **Start race**. Cars line up on the grid for a 3-2-1 countdown.
+
+- **Win:** first to finish the laps. Everyone else then has 30 seconds to finish.
+- **Grass:** you can cut across, but it's slow and slippery.
+- **Checkpoints:** laps only count if you go all the way round.
+- **Between races:** everyone drives freely, and new players can join at any time.
+
+The phone shows your position, the lap number, the countdown and where you finished. Keyboard shortcuts: **F5** start/stop the race, **[ ]** change track.
+
+### Tracks
+
+| Track | Style |
+|---|---|
+| Hairpin Circuit | Classic: hairpins and esses, about 0.8 km |
+| Sweeper Ring | Classic: long flowing corners, about 0.8 km |
+| Figure 8 | Arcade: crosses itself in the middle, about 0.7 km |
+| Switchbacks | Arcade: touge-style hairpins up, fast road back, about 1.1 km |
+| Twin Straights | GP-style: two long straights, about 2.4 km |
+
+### Track editor
+
+Press **Track editor** on the TV. It edits the current track, or starts a new one with *New*.
+
+- **Click** empty space to add a point.
+- **Drag** a point to move it.
+- **Right-click** a point to delete it.
+- **Right-drag** to pan, **wheel** to zoom, **Ctrl+Z** to undo.
+- The **green point** is the start line, and the arrow shows the race direction. *Reverse* flips the direction, and *Move start* shifts the start line along.
+- **Drive it!** saves the track and loads it straight away.
+
+Tracks you save stay in that browser or PC. To add one to the game for everyone, press **Copy JSON** and paste it into a new file in `tracks/`. Track files are simple:
+
+```json
+{"name": "My track", "width": 14, "points": [[0, 0], [80, 0], [120, 40], ...]}
+```
+
+They form a closed loop through the points, in metres, with the start line at the first point. `python tools/track_preview.py tracks/*.json` draws previews and warns about corners that are too tight or parts of a track that overlap.
+
 ## Playing in a browser (no install)
 
 **TV:** open **https://chaoweis.github.io/DriftMaestro/**, press F11 for full screen, then scan the QR code with phones.
@@ -49,11 +89,11 @@ Each phone gets its own car and colour. Players can join or leave at any time, a
 
 **On the phone (hold it upright):**
 
-- **Left side: steering.** Slide your thumb left or right and the wheel turns with it. How far you slide sets the angle. Let go and it self-centres with the car.
-- **Right side: pedals.** Touch the brake or gas, then slide down to press it further.
+- **Left side: steering.** Circle your thumb around the wheel to turn it, up to ¾ of a turn each way. Let go and it self-centres with the car.
+- **Right side: pedals.** How hard you press depends on where your thumb sits on the pedal: near the top is gentle, the bottom is flat out.
 - **Handbrake:** the button above the pedals.
 - **Surround view:** the top of the screen is a high camera over your car. It shows the arena, cones and every car within about 35 m, including anyone coming up behind you. The view turns with your direction of travel, so you can see yourself slide in a drift.
-- **Feedback:** speed and a DRIFT badge are shown on screen. Android phones also buzz while you drift.
+- **Feedback:** speed, a DRIFT badge, and your race position and lap.
 
 **Keyboard test players** (no phone needed):
 
@@ -99,8 +139,11 @@ Use this to play anywhere without running the server yourself, and to let phones
 ```
 scenes/main.tscn              arena, cars layer, skid marks layer, camera, HUD
 scripts/car.gd                DriftCar: drift physics, wheel sprites, smoke, skid marks
-scripts/game.gd               players (add / input / remove), keyboard test players, bumping, walls
-scripts/ground.gd             arena drawing (asphalt, kerbs, cones)
+scripts/game.gd               players, race flow (lobby/countdown/race/results), laps, grass, bumping
+scripts/ground.gd             track drawing (asphalt, kerbs, start line, grid)
+scripts/track.gd              Track: spline through points, nearest point, grid slots, file load/save
+scripts/track_editor.gd       the TV track editor
+tracks/*.json                 built-in tracks
 scripts/broadcast_camera.gd   camera that frames every car
 scripts/net_host.gd           connects to the server: room code + QR, phone players in, feedback out
 server/server.js              relay server: serves the phone page, room codes, passes inputs (~60/s/phone)
@@ -157,7 +200,7 @@ The body is rendered from straight above with matte materials, so its lighting l
 - [x] Phone controller web page (wheel slider, pedal sliders, handbrake, haptics)
 - [x] Relay server: room code and QR join, relaying phone inputs to the TV ~60×/s
 - [ ] Web export of the TV game
+- [x] Tracks, lap racing, track editor
 - [ ] Lobby with names and colours; drift scoring rounds
-- [ ] Tracks and lap timing
 - [ ] Car garage: customisation saved on the phone
 - [ ] Remote play
