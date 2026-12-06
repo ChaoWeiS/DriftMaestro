@@ -17,6 +17,9 @@ extends Node
 
 var server_http := ""
 
+## Replaced with the commit id by the GitHub build (.github/workflows/build.yml).
+const BUILD := "dev"
+
 @onready var game = get_parent()   # game.gd
 
 var room_code := ""
@@ -26,6 +29,9 @@ var _last_state := WebSocketPeer.STATE_CLOSED
 var _retry_in := 0.0
 var _fb_timer := 0.0
 var _net_ids: Array[String] = []
+var _attempts := 0
+var _server_ver := "?"
+var _version_label: Label
 
 var _panel: PanelContainer
 var _qr: TextureRect
@@ -63,6 +69,9 @@ func _process(dt: float) -> void:
 
 	if state == WebSocketPeer.STATE_OPEN:
 		if _last_state != WebSocketPeer.STATE_OPEN:
+			_attempts = 0
+			_title.text = "Connected"
+			_info.text = "Getting a room code…"
 			_send({"t": "host", "code": room_code})
 		while _ws.get_available_packet_count() > 0:
 			_handle(_ws.get_packet().get_string_from_utf8())
@@ -78,8 +87,12 @@ func _process(dt: float) -> void:
 		_retry_in -= dt
 		if _retry_in <= 0.0:
 			_retry_in = 2.0
+			_attempts += 1
 			_ws = WebSocketPeer.new()
-			_ws.connect_to_url(server_ws)
+			var err := _ws.connect_to_url(server_ws)
+			_show_offline()
+			if err != OK:
+				_info.text += "\n\n(can't start connection: error %d)" % err
 	_last_state = state
 
 
@@ -104,6 +117,8 @@ func _handle(text: String) -> void:
 		"room":
 			room_code = String(m.code)
 			join_url = String(m.url)
+			_server_ver = String(m.get("ver", "old"))
+			_update_version()
 			_title.text = "Scan to join"
 			_info.text = "or open  %s\nand enter code  %s" % [join_url.split("?")[0], room_code]
 			if m.has("qr"):
@@ -212,16 +227,37 @@ func _build_panel() -> void:
 	_info.add_theme_font_size_override("font_size", 17)
 	box.add_child(_info)
 
+	# version in the bottom-right corner, to check that a refresh picked up the latest build
+	_version_label = Label.new()
+	_version_label.anchor_left = 1.0
+	_version_label.anchor_right = 1.0
+	_version_label.anchor_top = 1.0
+	_version_label.anchor_bottom = 1.0
+	_version_label.offset_left = -420
+	_version_label.offset_right = -20
+	_version_label.offset_top = -44
+	_version_label.offset_bottom = -14
+	_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_version_label.add_theme_font_size_override("font_size", 16)
+	_version_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
+	hud.add_child(_version_label)
+	_update_version()
+
 
 func _show_offline() -> void:
 	# room_code is kept so phones can rejoin the same room when we reconnect
 	_qr.texture = null
+	var tries := "" if _attempts <= 1 else "\nattempt %d" % _attempts
 	if server_ws.begins_with("wss://"):
 		_title.text = "Connecting…"
-		_info.text = "Waking up the online server.\nThe first connection can take up to a minute."
+		_info.text = "Waking up the online server.\nThe first connection can take up to a minute.\n\n%s%s" % [server_ws, tries]
 	else:
 		_title.text = "Phones: start the server"
-		_info.text = "In the project folder run:\ncd server\nnpm install   (first time)\nnpm start"
+		_info.text = "In the project folder run:\ncd server\nnpm install   (first time)\nnpm start\n\n%s%s" % [server_ws, tries]
+
+
+func _update_version() -> void:
+	_version_label.text = "game %s  ·  server %s" % [BUILD, _server_ver]
 
 
 func _on_qr_loaded(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:

@@ -27,6 +27,7 @@ const { WebSocketServer } = require('ws');
 const QRCode = require('qrcode');
 
 const PORT = Number(process.env.PORT) || 8080;
+const VERSION = (process.env.RENDER_GIT_COMMIT || 'local').slice(0, 7);   // Render sets the deployed commit
 const PUBLIC = path.join(__dirname, 'public');
 const ASSETS = path.join(__dirname, '..', 'assets');
 const STATIC_DIRS = {
@@ -112,11 +113,11 @@ const server = http.createServer(async (req, res) => {
   }
   if (p === '/health') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
-    return res.end('ok');
+    return res.end('ok ' + VERSION);
   }
   if (p === '/info') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ ip: HOST_IP, port: PORT, rooms: [...rooms.keys()] }));
+    return res.end(JSON.stringify({ version: VERSION, ip: HOST_IP, port: PORT, rooms: [...rooms.keys()] }));
   }
   if (p === '/') p = '/index.html';
 
@@ -169,8 +170,8 @@ wss.on('connection', (ws, req) => {
         // the QR travels inside the message, so the game needs no extra download
         // (a browser game on another site can't always fetch images from here)
         QRCode.toBuffer(url, { margin: 1, scale: 8, errorCorrectionLevel: 'M' })
-          .then(png => send(ws, { t: 'room', code, url, qr: png.toString('base64') }))
-          .catch(() => send(ws, { t: 'room', code, url }));
+          .then(png => send(ws, { t: 'room', code, url, ver: VERSION, qr: png.toString('base64') }))
+          .catch(() => send(ws, { t: 'room', code, url, ver: VERSION }));
         // phones that waited through a game restart: announce them again
         for (const [id, phone] of room.phones) send(ws, { t: 'join', id, name: phone.name });
         for (const phone of room.phones.values()) send(phone, { t: 'host_back' });
