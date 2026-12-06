@@ -1,30 +1,30 @@
-extends Camera3D
-## TV "broadcast" camera: high, angled view that keeps a fixed orientation
-## (it does not spin with the car) and leads the car in its direction of travel.
-## Later: frame every car at once and cut to close-ups of big drifts.
+extends Camera2D
+## TV camera: keeps every car on screen, zooming out as they spread apart.
 
-@export var target_path: NodePath
-@export var offset := Vector3(0.0, 32.0, -20.0)
-@export var lead := 0.6          ## seconds of velocity to look ahead
-@export var follow_rate := 3.0
+@export var cars_path: NodePath
+@export var margin_m := 18.0
+@export var min_zoom := 0.18
+@export var max_zoom := 1.1
+@export var follow_rate := 2.5
 
-var _target: Node3D
-var _focus := Vector3.ZERO
+var _cars: Node2D
 
 
 func _ready() -> void:
-	_target = get_node_or_null(target_path)
-	if _target:
-		_focus = _target.global_position
-		global_position = _focus + offset
-		look_at(_focus, Vector3.UP)
+	_cars = get_node(cars_path)
 
 
 func _process(dt: float) -> void:
-	if _target == null:
+	var cars := _cars.get_children()
+	if cars.is_empty():
 		return
-	var vel: Vector3 = _target.get("velocity") if "velocity" in _target else Vector3.ZERO
-	var want := _target.global_position + vel * lead
-	_focus = _focus.lerp(want, 1.0 - exp(-follow_rate * dt))
-	global_position = _focus + offset
-	look_at(_focus, Vector3.UP)
+	var box := Rect2(cars[0].position, Vector2.ZERO)
+	for c in cars:
+		box = box.expand(c.position + c.get("velocity") * DriftCar.METRE * 0.4)
+		box = box.expand(c.position)
+	box = box.grow(margin_m * DriftCar.METRE)
+	var view := get_viewport_rect().size
+	var z := clampf(minf(view.x / box.size.x, view.y / box.size.y), min_zoom, max_zoom)
+	var t := 1.0 - exp(-follow_rate * dt)
+	position = position.lerp(box.get_center(), t)
+	zoom = zoom.lerp(Vector2(z, z), t)

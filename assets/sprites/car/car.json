@@ -1,0 +1,31 @@
+{
+  "pixels_per_metre": 128,
+  "body_px": [
+    608,
+    314
+  ],
+  "wheel_px": [
+    108,
+    73
+  ],
+  "wheel_offsets_m": {
+    "Wheel_FL": [
+      1.3016,
+      -0.8055
+    ],
+    "Wheel_FR": [
+      1.3016,
+      0.8055
+    ],
+    "Wheel_RL": [
+      -1.0947,
+      -0.8055
+    ],
+    "Wheel_RR": [
+      -1.0947,
+      0.8055
+    ]
+  },
+  "paint_luma": 0.7595,
+  "paint_coverage": 0.767
+}

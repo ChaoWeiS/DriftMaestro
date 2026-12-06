@@ -1,0 +1,141 @@
+"""Render top-down 2D sprites from a 3D car model.
+
+Usage (Blender's Python, e.g. `pip install bpy` or run inside Blender):
+    python render_sprites.py path/to/car.glb out_dir [--ppm 128]
+
+The car .glb must follow the project convention:
+  * metres, front facing Blender -Y (glTF/Godot +Z), up +Z
+  * an object per wheel named Wheel_FL, Wheel_FR, Wheel_RL, Wheel_RR
+
+Writes to out_dir:
+  body.png    car body seen from above, front pointing right (+X), wheels hidden
+  wheel.png   one wheel seen from above (tilted to show the rim on its top edge),
+              rolling direction along +X; flip vertically for right-side wheels
+  car.json    pixels-per-metre, sprite sizes and wheel offsets (metres, Godot 2D axes)
+Run make_masks.py afterwards for the paint mask and drop shadow.
+"""
+import bpy, sys, math, json, os
+from mathutils import Vector
+
+args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
+src, out = args[0], args[1]
+ppm = int(args[args.index('--ppm') + 1]) if '--ppm' in args else 128
+WHEEL_TILT_DEG = 0
+os.makedirs(out, exist_ok=True)
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.gltf(filepath=src)
+sc = bpy.context.scene
+bpy.context.view_layer.update()
+
+wheels = {n: bpy.data.objects[n] for n in ('Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR')}
+
+# matte everything down: glossy reflections of an overhead light turn into
+# white blotches that look wrong once the sprite rotates
+for m in bpy.data.materials:
+    if not m.use_nodes:
+        continue
+    for nd in m.node_tree.nodes:
+        if nd.type == 'BSDF_PRINCIPLED':
+            r = nd.inputs['Roughness']
+            for link in list(r.links):
+                m.node_tree.links.remove(link)
+            r.default_value = 0.75
+            nd.inputs['Specular IOR Level'].default_value = 0.15
+            if 'Coat Weight' in nd.inputs:
+                nd.inputs['Coat Weight'].default_value = 0.0
+            mt = nd.inputs['Metallic']
+            for link in list(mt.links):
+                m.node_tree.links.remove(link)
+            mt.default_value = 0.0
+meshes = [o for o in sc.objects if o.type == 'MESH']
+body_parts = [o for o in meshes if o.name not in wheels]
+
+def bounds(objs):
+    pts = [o.matrix_world @ Vector(c) for o in objs for c in o.bound_box]
+    return (Vector([min(p[i] for p in pts) for i in range(3)]),
+            Vector([max(p[i] for p in pts) for i in range(3)]))
+
+# ---- render setup: transparent, light from straight above so the baked
+# shading looks right whichever way the sprite is rotated in game
+sc.render.engine = 'CYCLES'
+sc.cycles.samples = 48
+sc.cycles.use_denoising = True
+sc.cycles.device = 'CPU'
+sc.render.film_transparent = True
+sc.render.image_settings.file_format = 'PNG'
+sc.render.image_settings.color_mode = 'RGBA'
+sc.view_settings.view_transform = 'Standard'
+w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True
+bg = w.node_tree.nodes['Background']; bg.inputs[0].default_value = (1, 1, 1, 1); bg.inputs[1].default_value = 0.55
+sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN'))
+sun.data.energy = 2.2; sun.data.angle = math.radians(25)
+sc.collection.objects.link(sun)                      # default orientation points straight down
+
+cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
+cam.data.type = 'ORTHO'
+sc.collection.objects.link(cam); sc.camera = cam
+# camera looks down; image right = world -Y (the car's front), image up = world +X (car's left)
+cam.rotation_euler = (0, 0, math.radians(-90))
+
+def shoot(objs, path, margin=0.15):
+    for o in meshes:
+        o.hide_render = o not in objs
+    mn, mx = bounds(objs)
+    w_m = (mx.y - mn.y) + 2 * margin            # along car length -> image width
+    h_m = (mx.x - mn.x) + 2 * margin            # across car -> image height
+    # keep the car's origin at the image centre so rotation pivots correctly
+    w_m = 2 * max(abs(mn.y), abs(mx.y)) + 2 * margin
+    h_m = 2 * max(abs(mn.x), abs(mx.x)) + 2 * margin
+    sc.render.resolution_x = int(round(w_m * ppm)); sc.render.resolution_y = int(round(h_m * ppm))
+    cam.data.ortho_scale = max(w_m, h_m)
+    cam.location = (0, 0, mx.z + 5)
+    sc.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    return sc.render.resolution_x, sc.render.resolution_y
+
+body_size = shoot(body_parts, os.path.join(out, 'body.png'))
+
+# one wheel: a clean procedural tyre + rim matched to the model wheel's size,
+# so the visible edge is perfectly straight (AI-made rims have wobbly lips)
+wl = wheels['Wheel_FL']
+saved = wl.matrix_world.copy()
+mn, mx = bounds([wl])
+radius = (mx.z - mn.z) / 2
+width = mx.x - mn.x
+import bmesh
+def lathe(name, prof, colour, rough=0.8):
+    bm = bmesh.new()
+    vs = [bm.verts.new((x, 0, r)) for x, r in prof]
+    es = [bm.edges.new((vs[i], vs[i + 1])) for i in range(len(vs) - 1)]
+    bmesh.ops.spin(bm, geom=vs + es, cent=(0, 0, 0), axis=(1, 0, 0), angle=2 * math.pi, steps=64)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
+    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
+    for poly in me.polygons: poly.use_smooth = True
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    nd = m.node_tree.nodes['Principled BSDF']
+    nd.inputs['Base Color'].default_value = (*colour, 1); nd.inputs['Roughness'].default_value = rough
+    me.materials.append(m)
+    ob = bpy.data.objects.new(name, me); sc.collection.objects.link(ob)
+    return ob
+h, R = width / 2, radius
+tyre = lathe('CleanTyre', [(-h, R * 0.70), (-h, R * 0.92), (-h * 0.85, R), (h * 0.85, R), (h, R * 0.92), (h, R * 0.74)],
+             (0.035, 0.035, 0.035))
+rim = lathe('CleanRim', [(h + 0.017, 0.0), (h + 0.022, R * 0.66), (h + 0.022, R * 0.76), (h * 0.80, R * 0.76)],
+            (0.72, 0.73, 0.76), 0.45)
+clean = bpy.data.objects.new('CleanWheel', None); sc.collection.objects.link(clean)
+tyre.parent = clean; rim.parent = clean
+meshes += [tyre, rim]
+# tilt the axle up a touch so a thin strip of rim shows from above; the rim
+# ends up on the image's top edge = the car's left. Flip vertically for right-side wheels.
+clean.rotation_euler = (0, -math.radians(WHEEL_TILT_DEG), 0)
+bpy.context.view_layer.update()
+wheel_size = shoot([tyre, rim], os.path.join(out, 'wheel.png'), margin=0.04)
+
+# Godot 2D axes: x = forward (Blender -Y), y = car's right (Blender -X)
+offsets = {n: [round(-saved_loc.y, 4), round(-saved_loc.x, 4)]
+           for n, saved_loc in ((n, (saved if n == 'Wheel_FL' else o.matrix_world).to_translation())
+                                for n, o in wheels.items())}
+json.dump({'pixels_per_metre': ppm, 'body_px': body_size, 'wheel_px': wheel_size,
+           'wheel_offsets_m': offsets}, open(os.path.join(out, 'car.json'), 'w'), indent=2)
+print('DONE', body_size, wheel_size, offsets)
