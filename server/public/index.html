@@ -331,8 +331,12 @@ function onFeedback() {
 // A high camera over your car: the arena, the cones and every car within ~35 m,
 // so you can see who is coming up behind you. The view turns with your direction
 // of travel, so a drift shows your car sliding sideways.
-const VIEW_METRES = 34;          // world metres shown top to bottom
-const CAR_Y = 0.55;              // your car sits a little below the middle: a bit more road ahead
+// The camera pulls back as you speed up so there's time to see corners coming:
+// about 30 m top-to-bottom when slow, up to ~75 m flat out. Your car also
+// slides lower on screen at speed, so more of the view is road ahead.
+const VIEW_SLOW = 30, VIEW_FAST = 75, FAST_MS = 50;   // metres, metres, m/s (180 km/h)
+const CAR_Y_SLOW = 0.55, CAR_Y_FAST = 0.68;
+let viewMetres = VIEW_SLOW, carY = CAR_Y_SLOW;
 const view = $('view'), ctx = view.getContext('2d');
 const img = name => { const i = new Image(); i.src = '/car/' + name; return i; };
 const bodyImg = img('body.png'), maskImg = img('paint_mask.png'), wheelImg = img('wheel.png'), shadowImg = img('shadow.png');
@@ -422,9 +426,12 @@ function drawView(now, dt) {
   const want = speed > 3 ? Math.atan2(me.vy, me.vx) : me.dr;
   camAngle = camAngle === null ? want : camAngle + wrap(want - camAngle) * (1 - Math.exp(-5 * dt));
   camX = me.dx; camY = me.dy;
-  const s = H / VIEW_METRES;
+  const f = Math.min(1, speed / FAST_MS), ease = 1 - Math.exp(-1.5 * dt);   // zoom eases in/out over ~1 s
+  viewMetres += (VIEW_SLOW + (VIEW_FAST - VIEW_SLOW) * f - viewMetres) * ease;
+  carY += (CAR_Y_SLOW + (CAR_Y_FAST - CAR_Y_SLOW) * f - carY) * ease;
+  const s = H / viewMetres;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.translate(W / 2, H * CAR_Y);
+  ctx.translate(W / 2, H * carY);
   ctx.rotate(-Math.PI / 2 - camAngle);      // travel direction points up
   ctx.scale(s, s);
   ctx.translate(-camX, -camY);
