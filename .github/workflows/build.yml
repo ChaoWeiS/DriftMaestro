@@ -57,6 +57,11 @@ jobs:
           sed -i "s/const BUILD := \"dev\"/const BUILD := \"$SHA\"/" scripts/net_host.gd
           grep -n "const BUILD" scripts/net_host.gd
           $GODOT --headless --import || true
+          # smoke test: run the game for a few seconds; fail on any script error
+          timeout 60 $GODOT --headless --quit-after 300 2>&1 | tee /tmp/smoke.log || true
+          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access" /tmp/smoke.log; then
+            echo "::error::Script errors while running the game (see above)"; exit 1
+          fi
           $GODOT --headless --export-release "Web" build/web/index.html
           # Browsers cache GitHub Pages files for ~10 min: version the game data so a refresh gets the new one
           sed -i "s/\"executable\":\"index\",/\"executable\":\"index\",\"mainPack\":\"index.pck?v=$SHA\",/" build/web/index.html
