@@ -1,0 +1,75 @@
+[gd_scene load_steps=12 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="PackedScene" path="res://scenes/car.tscn" id="2_car"]
+[ext_resource type="Script" path="res://scripts/broadcast_camera.gd" id="3_cam"]
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyMat"]
+sky_top_color = Color(0.36, 0.52, 0.78, 1)
+sky_horizon_color = Color(0.72, 0.78, 0.86, 1)
+ground_horizon_color = Color(0.72, 0.78, 0.86, 1)
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("SkyMat")
+
+[sub_resource type="Environment" id="Env"]
+background_mode = 2
+sky = SubResource("Sky")
+ambient_light_source = 3
+tonemap_mode = 2
+ssao_enabled = true
+
+[sub_resource type="FastNoiseLite" id="Noise"]
+frequency = 0.05
+
+[sub_resource type="NoiseTexture2D" id="NoiseTex"]
+width = 256
+height = 256
+seamless = true
+noise = SubResource("Noise")
+
+[sub_resource type="StandardMaterial3D" id="GroundMat"]
+albedo_color = Color(0.36, 0.37, 0.39, 1)
+albedo_texture = SubResource("NoiseTex")
+roughness = 0.95
+uv1_scale = Vector3(60, 60, 60)
+
+[sub_resource type="PlaneMesh" id="GroundMesh"]
+material = SubResource("GroundMat")
+size = Vector2(400, 400)
+
+[sub_resource type="LabelSettings" id="HudText"]
+font_size = 28
+outline_size = 6
+outline_color = Color(0, 0, 0, 0.8)
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.643, -0.766, 0, 0.766, 0.643, 0, 30, 0)
+shadow_enabled = true
+
+[node name="Ground" type="MeshInstance3D" parent="."]
+mesh = SubResource("GroundMesh")
+
+[node name="Car" parent="." instance=ExtResource("2_car")]
+
+[node name="BroadcastCamera" type="Camera3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, 0.53, 0.848, 0, 0.848, -0.53, 0, 32, -20)
+current = true
+fov = 50.0
+script = ExtResource("3_cam")
+target_path = NodePath("../Car")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Info" type="Label" parent="HUD"]
+offset_left = 32.0
+offset_top = 24.0
+offset_right = 1200.0
+offset_bottom = 260.0
+label_settings = SubResource("HudText")
