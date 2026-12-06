@@ -93,6 +93,10 @@ function send(ws, obj) {
 const server = http.createServer(async (req, res) => {
   // the web version of the game runs on another site (GitHub Pages) and loads the QR from here
   res.setHeader('Access-Control-Allow-Origin', '*');
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Allow-Headers': '*' });
+    return res.end();
+  }
   const url = new URL(req.url, 'http://x');
   let p = decodeURIComponent(url.pathname);
 
@@ -161,7 +165,12 @@ wss.on('connection', (ws, req) => {
         if (!room) { room = { host: null, phones: new Map(), next: 1 }; rooms.set(code, room); }
         room.host = ws; room.empty_since = null; room.base = ws.base;
         ws.role = 'host'; ws.room = code;
-        send(ws, { t: 'room', code, url: joinUrl(code) });
+        const url = joinUrl(code);
+        // the QR travels inside the message, so the game needs no extra download
+        // (a browser game on another site can't always fetch images from here)
+        QRCode.toBuffer(url, { margin: 1, scale: 8, errorCorrectionLevel: 'M' })
+          .then(png => send(ws, { t: 'room', code, url, qr: png.toString('base64') }))
+          .catch(() => send(ws, { t: 'room', code, url }));
         // phones that waited through a game restart: announce them again
         for (const [id, phone] of room.phones) send(ws, { t: 'join', id, name: phone.name });
         for (const phone of room.phones.values()) send(phone, { t: 'host_back' });

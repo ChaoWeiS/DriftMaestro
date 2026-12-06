@@ -106,8 +106,11 @@ func _handle(text: String) -> void:
 			join_url = String(m.url)
 			_title.text = "Scan to join"
 			_info.text = "or open  %s\nand enter code  %s" % [join_url.split("?")[0], room_code]
-			_http.cancel_request()
-			_http.request("%s/qr/%s.png" % [server_http, room_code])
+			if m.has("qr"):
+				_set_qr(Marshalls.base64_to_raw(String(m.qr)))
+			else:
+				_http.cancel_request()
+				_http.request("%s/qr/%s.png" % [server_http, room_code])
 
 
 func _send_feedback() -> void:
@@ -222,10 +225,13 @@ func _show_offline() -> void:
 
 
 func _on_qr_loaded(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-		return
+	if result == HTTPRequest.RESULT_SUCCESS and code == 200:
+		_set_qr(body)
+
+
+func _set_qr(png: PackedByteArray) -> void:
 	var img := Image.new()
-	if img.load_png_from_buffer(body) == OK:
+	if img.load_png_from_buffer(png) == OK:
 		_qr.texture = ImageTexture.create_from_image(img)
 
 
