@@ -484,10 +484,6 @@ function drawCar(o, isMe) {
   ctx.save();
   ctx.translate(o.dx, o.dy);
   ctx.rotate(o.dr);
-  if (isMe) {   // a soft ring so you can always find yourself
-    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 0.18;
-    ctx.beginPath(); ctx.arc(0, 0, 3.2, 0, 7); ctx.stroke();
-  }
   ctx.scale(1 / PPM, 1 / PPM);
   if (shadowImg.complete) ctx.drawImage(shadowImg, -shadowImg.naturalWidth / 2 + 32, -shadowImg.naturalHeight / 2 + 45);
   const steer = -(o.a || 0) * MAX_STEER_DEG * Math.PI / 180;
