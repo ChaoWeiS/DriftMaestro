@@ -28,7 +28,7 @@ var _kb_state := {}   # id -> {steer, throttle, brake}
 
 
 func _ready() -> void:
-	add_player("kb1", KEYBOARD.kb1.name)
+	pass   # players arrive from phones (net_host.gd) or the keyboard (F1 / F2)
 
 
 # ---------------------------------------------------------------- players
@@ -37,13 +37,23 @@ func add_player(id: String, player_name: String, color: Variant = null) -> Drift
 		return players[id].car
 	var car := DriftCar.new()
 	car.player_name = player_name
-	car.paint_color = color if color != null else PALETTE[players.size() % PALETTE.size()]
-	var slot := players.size()
-	var start := Vector2(20 + (slot % 5) * 9, 20 + (slot / 5) * 8)
-	car.position = start * DriftCar.METRE
+	car.paint_color = color if color != null else _free_colour()
+	car.position = _free_spawn() * DriftCar.METRE
 	cars_root.add_child(car)
 	players[id] = {"car": car, "name": player_name}
 	return car
+
+
+func _free_colour() -> Color:
+	for c in PALETTE:
+		var used := false
+		for p in players.values():
+			if p.car.paint_color.is_equal_approx(c):
+				used = true
+				break
+		if not used:
+			return c
+	return Color.from_hsv(randf(), 0.75, 0.95)
 
 
 func remove_player(id: String) -> void:
@@ -57,6 +67,20 @@ func remove_player(id: String) -> void:
 func set_player_input(id: String, steer: float, touching: bool, throttle: float, brake: float, handbrake: bool) -> void:
 	if players.has(id):
 		players[id].car.set_inputs(steer, touching, throttle, brake, handbrake)
+
+
+func _free_spawn() -> Vector2:
+	# first start box with no car near it
+	for slot in 10:
+		var p := Vector2(20 + (slot % 5) * 9, 20 + (slot / 5) * 8)
+		var clear := true
+		for other in players.values():
+			if other.car.position.distance_to(p * DriftCar.METRE) < 4.0 * DriftCar.METRE:
+				clear = false
+				break
+		if clear:
+			return p
+	return Vector2(randf_range(15, 145), randf_range(15, 85))
 
 
 func reset_all() -> void:
@@ -75,6 +99,11 @@ func reset_all() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
+			KEY_F1:
+				if players.has("kb1"):
+					remove_player("kb1")
+				else:
+					add_player("kb1", KEYBOARD.kb1.name)
 			KEY_F2:
 				if players.has("kb2"):
 					remove_player("kb2")

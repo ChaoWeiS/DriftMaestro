@@ -1,0 +1,174 @@
+extends Node
+## Connects the TV game to the relay server (server/server.js).
+##
+## The server gives us a room code; phones join with it. Each phone becomes a
+## car through game.gd's add_player / set_player_input / remove_player.
+## We send each phone a little feedback (its car's wheel angle, speed, drift)
+## so the on-screen wheel can self-centre and the phone can buzz.
+##
+## If the server isn't running, the TV shows how to start it and keeps retrying.
+
+@export var server_ws := "ws://127.0.0.1:8080/ws"
+@export var server_http := "http://127.0.0.1:8080"
+@export var feedback_hz := 20.0
+
+@onready var game = get_parent()   # game.gd
+
+var room_code := ""
+var join_url := ""
+var _ws := WebSocketPeer.new()
+var _last_state := WebSocketPeer.STATE_CLOSED
+var _retry_in := 0.0
+var _fb_timer := 0.0
+var _net_ids: Array[String] = []
+
+var _panel: PanelContainer
+var _qr: TextureRect
+var _title: Label
+var _info: Label
+var _http: HTTPRequest
+
+
+func _ready() -> void:
+	_build_panel()
+	_http = HTTPRequest.new()
+	add_child(_http)
+	_http.request_completed.connect(_on_qr_loaded)
+	_show_offline()
+
+
+func _process(dt: float) -> void:
+	_ws.poll()
+	var state := _ws.get_ready_state()
+
+	if state == WebSocketPeer.STATE_OPEN:
+		if _last_state != WebSocketPeer.STATE_OPEN:
+			_send({"t": "host", "code": room_code})
+		while _ws.get_available_packet_count() > 0:
+			_handle(_ws.get_packet().get_string_from_utf8())
+		_fb_timer += dt
+		if _fb_timer >= 1.0 / feedback_hz:
+			_fb_timer = 0.0
+			_send_feedback()
+	elif state == WebSocketPeer.STATE_CLOSED:
+		if _last_state != WebSocketPeer.STATE_CLOSED:
+			_on_disconnected()
+		_retry_in -= dt
+		if _retry_in <= 0.0:
+			_retry_in = 2.0
+			_ws = WebSocketPeer.new()
+			_ws.connect_to_url(server_ws)
+	_last_state = state
+
+
+func _handle(text: String) -> void:
+	var m = JSON.parse_string(text)
+	if typeof(m) != TYPE_DICTIONARY:
+		return
+	match String(m.get("t", "")):
+		"in":
+			game.set_player_input(String(m.id), float(m.s), int(m.k) == 1, float(m.g), float(m.b), int(m.h) == 1)
+		"join":
+			var id := String(m.id)
+			var car: DriftCar = game.add_player(id, String(m.get("name", "Driver")))
+			if not _net_ids.has(id):
+				_net_ids.append(id)
+			_send({"t": "assign", "id": id, "color": "#" + car.paint_color.to_html(false)})
+		"leave":
+			var id := String(m.id)
+			game.remove_player(id)
+			_net_ids.erase(id)
+		"room":
+			room_code = String(m.code)
+			join_url = String(m.url)
+			_title.text = "Scan to join"
+			_info.text = "or open  %s\nand enter code  %s" % [join_url.split("?")[0], room_code]
+			_http.cancel_request()
+			_http.request("%s/qr/%s.png" % [server_http, room_code])
+
+
+func _send_feedback() -> void:
+	for id in _net_ids:
+		if not game.players.has(id):
+			continue
+		var car: DriftCar = game.players[id].car
+		_send({
+			"t": "fb", "id": id,
+			"a": snappedf(car.steer_angle / deg_to_rad(car.max_steer_deg), 0.01),
+			"d": 1 if car.drifting else 0,
+			"v": roundi(car.speed * 3.6),
+			"sl": roundi(car.slip_deg),
+		})
+
+
+func _send(obj: Dictionary) -> void:
+	if _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_ws.send_text(JSON.stringify(obj))
+
+
+func _on_disconnected() -> void:
+	for id in _net_ids:
+		game.remove_player(id)
+	_net_ids.clear()
+	_show_offline()
+
+
+# ---------------------------------------------------------------- join panel
+func _build_panel() -> void:
+	var hud: CanvasLayer = get_node("../HUD")
+	_panel = PanelContainer.new()
+	_panel.anchor_left = 1.0
+	_panel.anchor_right = 1.0
+	_panel.offset_left = -300
+	_panel.offset_right = -24
+	_panel.offset_top = 24
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.06, 0.07, 0.09, 0.85)
+	style.set_corner_radius_all(16)
+	style.set_content_margin_all(16)
+	_panel.add_theme_stylebox_override("panel", style)
+	hud.add_child(_panel)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	_panel.add_child(box)
+
+	_title = Label.new()
+	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title.add_theme_font_size_override("font_size", 26)
+	box.add_child(_title)
+
+	_qr = TextureRect.new()
+	_qr.custom_minimum_size = Vector2(240, 240)
+	_qr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_qr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_qr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	box.add_child(_qr)
+
+	_info = Label.new()
+	_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_info.custom_minimum_size = Vector2(240, 0)
+	_info.add_theme_font_size_override("font_size", 17)
+	box.add_child(_info)
+
+
+func _show_offline() -> void:
+	room_code = room_code   # keep the old code so phones can rejoin the same room
+	_title.text = "Phones: start the server"
+	_info.text = "In the project folder run:\ncd server\nnpm install   (first time)\nnpm start"
+	_qr.texture = null
+
+
+func _on_qr_loaded(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		return
+	var img := Image.new()
+	if img.load_png_from_buffer(body) == OK:
+		_qr.texture = ImageTexture.create_from_image(img)
+
+
+## Hide the join panel (e.g. during a race). Toggle with Tab.
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_TAB:
+		_panel.visible = not _panel.visible

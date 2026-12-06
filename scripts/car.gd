@@ -89,11 +89,28 @@ var _body_mat: ShaderMaterial
 var _smoke: Array[CPUParticles2D] = []
 var _skid_layer: Node2D
 var _skid_lines := {}
+var _tag: Label
 
 
 func _ready() -> void:
 	_build_visuals()
 	_skid_layer = get_tree().get_first_node_in_group("skid_layer")
+	_tag = Label.new()
+	_tag.top_level = true
+	_tag.text = player_name
+	_tag.add_theme_font_size_override("font_size", 22)
+	_tag.add_theme_color_override("font_color", paint_color.lightened(0.35))
+	_tag.add_theme_constant_override("outline_size", 6)
+	_tag.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	add_child(_tag)
+
+
+func _process(_dt: float) -> void:
+	# name tag under the car, same size on screen however far the camera zooms out
+	var cam := get_viewport().get_camera_2d()
+	var z := cam.zoom.x if cam else 1.0
+	_tag.scale = Vector2.ONE / z
+	_tag.position = global_position + Vector2(-_tag.size.x * 0.5 / z, 2.4 * METRE)
 
 
 ## Feed inputs from any controller (phone, keyboard, AI).

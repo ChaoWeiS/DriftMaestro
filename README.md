@@ -21,26 +21,53 @@ Built with **Godot 4.5** in 2D, using the Compatibility renderer so it can run i
 - Personal cars: paint and decals saved on the phone, so they join any race you enter.
 - Many players at once, in the same room first and remote later.
 
-## Running the prototype
+## Running it
 
-1. Open the folder in Godot 4.5 or newer.
-2. Click ▶ (or press Cmd+B on a Mac, F5 elsewhere).
+You need **Godot 4.5+** and **Node.js** (LTS, from nodejs.org).
 
-Until the phone controller is built, the keyboard stands in:
+1. **Start the server.** On the PC that runs the game, open a terminal in the project folder:
+   ```
+   cd server
+   npm install      # first time only
+   npm start
+   ```
+   If Windows Firewall asks, allow Node.js on **Private networks**.
+2. **Start the game.** Open the project in Godot and press ▶. The TV shows a QR code and a 4-letter room code in the top right.
+3. **Join from phones.** Scan the QR code, or open the address shown on the TV and type the code. Phones must be on the same Wi-Fi as the PC.
 
-| Player | Steer | Throttle | Brake / reverse | Handbrake |
-|---|---|---|---|---|
-| 1 | A / D | W | S | Space |
-| 2 (press **F2** to join) | ← / → | ↑ | ↓ | Enter |
+Each phone gets its own car and colour. Players can join or leave at any time, and up to 16 can play at once.
 
-Press **R** to reset everyone.
+**On the phone (hold it upright):**
+
+- **Left side: steering.** Slide your thumb left or right and the wheel turns with it. How far you slide sets the angle. Let go and it self-centres with the car.
+- **Right side: pedals.** Touch the brake or gas, then slide down to press it further.
+- **Handbrake:** the button above the pedals.
+- **Feedback:** the screen shows your car, speed and drifts. Android phones also buzz while you drift.
+
+**Keyboard test players** (no phone needed):
+
+| Key | Player |
+|---|---|
+| F1 | adds or removes player 1: WASD to drive, Space for handbrake |
+| F2 | adds or removes player 2: arrow keys to drive, Enter for handbrake |
+
+R resets everyone. Tab hides the join panel.
 
 Ways to try a drift:
 
-- **Handbrake entry:** at speed, steer and tap the handbrake, then stay on the throttle while turning into the corner.
-- **Power-over:** full throttle at full lock, which spins into a donut.
+- **Handbrake entry:** at speed, steer and hold the handbrake briefly, then stay on the gas while turning into the corner.
+- **Power-over:** full gas at full lock, which spins into a donut.
 
-Ease off the steering to straighten up. There's a cone circle for donuts and a slalom along the bottom, and cars can bump each other.
+Straighten up to regain grip.
+
+**If the phone page won't load:**
+
+- Check the address the server prints. If it shows the wrong network, restart the server with your PC's Wi-Fi IP:
+  ```
+  npm start -- 192.168.1.23
+  ```
+- Allow Node.js through Windows Firewall.
+- Some guest or office Wi-Fi networks block devices from talking to each other.
 
 ## Project layout
 
@@ -50,6 +77,9 @@ scripts/car.gd                DriftCar: drift physics, wheel sprites, smoke, ski
 scripts/game.gd               players (add / input / remove), keyboard test players, bumping, walls
 scripts/ground.gd             arena drawing (asphalt, kerbs, cones)
 scripts/broadcast_camera.gd   camera that frames every car
+scripts/net_host.gd           connects to the server: room code + QR, phone players in, feedback out
+server/server.js              relay server: serves the phone page, room codes, passes inputs (~60/s/phone)
+server/public/index.html      the phone controller (wheel, pedals, handbrake, windscreen view)
 shaders/car_paint.gdshader    repaints the car any colour using the paint mask
 assets/sprites/car/           body, wheel, paint mask, shadow (+ car.json)
 assets/ui/                    pedal art for the phone controller
@@ -96,8 +126,8 @@ The body is rendered from straight above with matte materials, so its lighting l
 ## Roadmap
 
 - [x] 2D sprites, recolourable paint, multi-car arena
-- [ ] Phone controller web page (wheel slider, pedal sliders, handbrake, haptics)
-- [ ] Relay server: room code and QR join, relaying phone inputs to the TV ~60×/s
+- [x] Phone controller web page (wheel slider, pedal sliders, handbrake, haptics)
+- [x] Relay server: room code and QR join, relaying phone inputs to the TV ~60×/s
 - [ ] Web export of the TV game
 - [ ] Lobby with names and colours; drift scoring rounds
 - [ ] Tracks and lap timing

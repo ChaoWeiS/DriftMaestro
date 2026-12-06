@@ -1,0 +1,14 @@
+{
+  "name": "driftmaestro-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Relay between the DriftMaestro TV game and phone controllers",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "ws": "^8.18.0"
+  }
+}
