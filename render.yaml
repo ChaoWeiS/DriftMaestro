@@ -1,0 +1,13 @@
+# One-click hosting for the relay server on Render (free plan).
+# Render dashboard -> New -> Blueprint -> pick this repo.
+services:
+  - type: web
+    name: driftmaestro-relay
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true

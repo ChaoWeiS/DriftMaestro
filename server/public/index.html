@@ -31,8 +31,8 @@
   #join .err { color: #ff6b6b; min-height: 1.2em; }
 
   /* ---------------- dashboard */
-  #dash { position: fixed; inset: 0; display: grid; grid-template-rows: 40% 60%; }
-  #screen { position: relative; background: radial-gradient(ellipse at 50% 30%, #3b3f47 0%, #2a2d33 60%, #1c1e22 100%);
+  #dash { position: fixed; inset: 0; display: grid; grid-template-rows: 47% 53%; }
+  #screen { position: relative; background: #33693a;
     border-bottom: 3px solid #000; overflow: hidden; }
   #screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   #tag { position: absolute; top: max(10px, env(safe-area-inset-top)); left: 12px; display: flex; align-items: center; gap: 8px;
@@ -41,7 +41,7 @@
   #speed { position: absolute; top: max(8px, env(safe-area-inset-top)); right: 14px; text-align: right; font-size: 34px;
     font-variant-numeric: tabular-nums; text-shadow: 0 2px 4px #000; }
   #speed small { display: block; font-size: 12px; color: var(--dim); }
-  #driftBadge { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 6px 16px; border-radius: 99px;
+  #driftBadge { position: absolute; left: 50%; top: max(8px, env(safe-area-inset-top)); transform: translateX(-50%); padding: 6px 16px; border-radius: 99px;
     background: var(--paint); color: #111; font-size: 18px; letter-spacing: 2px; opacity: 0; transition: opacity .15s; }
   #driftBadge.on { opacity: 1; }
   #status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #000a;
@@ -174,6 +174,12 @@ function connect() {
         fb = m; carSteer = clamp(+m.a || 0, -1, 1);
         onFeedback();
         break;
+      case 'map':
+        arena = m;
+        break;
+      case 'w':
+        onWorld(m.c || []);
+        break;
       case 'host_gone': showStatus('TV game disconnected…<br>waiting for it to come back'); break;
       case 'host_back': showStatus(''); break;
       case 'error':
@@ -279,21 +285,29 @@ function onFeedback() {
   wasDrifting = fb.d;
 }
 
-// ------------------------------------------------------------------ windscreen view
+// ------------------------------------------------------------------ surround view
+// A high camera over your car: the arena, the cones and every car within ~35 m,
+// so you can see who is coming up behind you. The view turns with your direction
+// of travel, so a drift shows your car sliding sideways.
+const VIEW_METRES = 34;          // world metres shown top to bottom
+const CAR_Y = 0.55;              // your car sits a little below the middle: a bit more road ahead
 const view = $('view'), ctx = view.getContext('2d');
 const img = name => { const i = new Image(); i.src = '/car/' + name; return i; };
 const bodyImg = img('body.png'), maskImg = img('paint_mask.png'), wheelImg = img('wheel.png'), shadowImg = img('shadow.png');
-let paintedBody = null;
 const PPM = 128, PAINT_LUMA = 0.7595;
 const WHEELS = [[1.3016, -0.8055], [1.3016, 0.8055], [-1.0947, -0.8055], [-1.0947, 0.8055]];
 const SPREAD = 0.075;
+let arena = null;                         // {arena:[x,y,w,h], ring:[cx,cy,r], cones:[[x,y]...]}
+const cars = new Map();                   // id -> latest state + smoothed display pose
+const painted = new Map();                // colour hex -> tinted body canvas
+let camAngle = null, camX = 0, camY = 0;
 
 function setPaint(hex) {
   paint = hex || paint;
   document.documentElement.style.setProperty('--paint', paint);
-  paintedBody = null;
 }
-function makePaintedBody() {
+function paintedBody(hex) {
+  if (painted.has(hex)) return painted.get(hex);
   if (!bodyImg.complete || !maskImg.complete || !bodyImg.naturalWidth) return null;
   const w = bodyImg.naturalWidth, h = bodyImg.naturalHeight;
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -301,22 +315,37 @@ function makePaintedBody() {
   x.drawImage(maskImg, 0, 0); const mask = x.getImageData(0, 0, w, h).data;
   x.clearRect(0, 0, w, h); x.drawImage(bodyImg, 0, 0);
   const d = x.getImageData(0, 0, w, h), p = d.data;
-  const col = [1, 3, 5].map(i => parseInt(paint.slice(i, i + 2), 16) / 255);
+  const col = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
   for (let i = 0; i < p.length; i += 4) {
     const m = mask[i] / 255; if (m <= 0) continue;
     const l = (0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]) / 255 / PAINT_LUMA;
     for (let k = 0; k < 3; k++) p[i + k] = p[i + k] * (1 - m) + Math.min(255, col[k] * l * 255) * m;
   }
   x.putImageData(d, 0, 0);
+  painted.set(hex, c);
   return c;
 }
+
+function onWorld(list) {
+  const now = performance.now(), seen = new Set();
+  for (const [id, x, y, r, vx, vy, w, a, col] of list) {
+    seen.add(id);
+    let o = cars.get(id);
+    if (!o) { o = { dx: x, dy: y, dr: r }; cars.set(id, o); }
+    Object.assign(o, { x, y, r, vx, vy, w, a, col, t: now });
+  }
+  for (const id of [...cars.keys()]) if (!seen.has(id)) cars.delete(id);
+}
+
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+
 function resizeView() {
   const r = view.getBoundingClientRect();
   view.width = r.width * devicePixelRatio; view.height = r.height * devicePixelRatio;
 }
 addEventListener('resize', resizeView);
 
-let roadOffset = 0, lastFrame = performance.now();
+let lastFrame = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - lastFrame) / 1000); lastFrame = now;
 
@@ -326,43 +355,95 @@ function frame(now) {
   $('steerDot').style.left = `${50 - shownSteer * 50}%`;
   drawPedals();
 
-  if (!$('dash').classList.contains('hidden')) drawView(dt);
+  if (!$('dash').classList.contains('hidden')) drawView(now, dt);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
-function drawView(dt) {
+function drawView(now, dt) {
   const W = view.width, H = view.height;
-  ctx.clearRect(0, 0, W, H);
-  // road markings scrolling past to show speed
-  roadOffset = (roadOffset + (fb.v || 0) / 3.6 * dt * 60) % 120;
-  ctx.save();
-  ctx.strokeStyle = '#ffffff22'; ctx.lineWidth = 6 * devicePixelRatio; ctx.setLineDash([60 * devicePixelRatio, 60 * devicePixelRatio]);
-  ctx.lineDashOffset = -roadOffset * devicePixelRatio;
-  for (const fx of [0.18, 0.82]) { ctx.beginPath(); ctx.moveTo(W * fx, 0); ctx.lineTo(W * fx, H); ctx.stroke(); }
-  ctx.restore();
+  // move every car along its last known velocity between updates, then ease the display towards that
+  const k = 1 - Math.exp(-22 * dt);
+  for (const o of cars.values()) {
+    const age = Math.min(0.2, (now - o.t) / 1000);
+    const px = o.x + o.vx * age, py = o.y + o.vy * age, pr = o.r + o.w * age;
+    o.dx += (px - o.dx) * k; o.dy += (py - o.dy) * k; o.dr += wrap(pr - o.dr) * k;
+  }
+  const me = cars.get(myId);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#33693a'; ctx.fillRect(0, 0, W, H);
+  if (!me) return;
 
-  if (!paintedBody) paintedBody = makePaintedBody();
-  if (!paintedBody || !wheelImg.complete) return;
+  // camera: follows your car, turned to your direction of travel (car heading when slow)
+  const speed = Math.hypot(me.vx, me.vy);
+  const want = speed > 3 ? Math.atan2(me.vy, me.vx) : me.dr;
+  camAngle = camAngle === null ? want : camAngle + wrap(want - camAngle) * (1 - Math.exp(-5 * dt));
+  camX = me.dx; camY = me.dy;
+  const s = H / VIEW_METRES;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.translate(W / 2, H * CAR_Y);
+  ctx.rotate(-Math.PI / 2 - camAngle);      // travel direction points up
+  ctx.scale(s, s);
+  ctx.translate(-camX, -camY);
 
-  const scale = (H * 0.78) / bodyImg.naturalWidth;   // car length fits the screen height
+  drawArena();
+  const sorted = [...cars.entries()].sort((a, b) => (a[0] === myId) - (b[0] === myId));   // you on top
+  for (const [id, o] of sorted) drawCar(o, id === myId);
+}
+
+function drawArena() {
+  if (!arena) return;
+  const [ax, ay, aw, ah] = arena.arena;
+  ctx.fillStyle = '#6b6e73'; ctx.fillRect(ax, ay, aw, ah);
+  // tile grid so speed reads
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 0.12;
+  ctx.beginPath();
+  for (let x = ax; x <= ax + aw; x += 10) { ctx.moveTo(x, ay); ctx.lineTo(x, ay + ah); }
+  for (let y = ay; y <= ay + ah; y += 10) { ctx.moveTo(ax, y); ctx.lineTo(ax + aw, y); }
+  ctx.stroke();
+  // kerbs
+  ctx.lineWidth = 1.2;
+  for (const [col, off] of [['#d92626', 0], ['#f2f2f2', 4]]) {
+    ctx.strokeStyle = col; ctx.setLineDash([4, 4]); ctx.lineDashOffset = off;
+    ctx.strokeRect(ax - 0.6, ay - 0.6, aw + 1.2, ah + 1.2);
+  }
+  ctx.setLineDash([]);
+  // donut ring
+  if (arena.ring) {
+    const [cx, cy, r] = arena.ring;
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 0.25;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+  }
+  // cones
+  for (const [x, y] of arena.cones || []) {
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.arc(x + 0.15, y + 0.2, 0.32, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ff730d'; ctx.beginPath(); ctx.arc(x, y, 0.3, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 0.12, 0, 7); ctx.fill();
+  }
+}
+
+function drawCar(o, isMe) {
+  const body = paintedBody(o.col || 'ffc21a');
+  if (!body || !wheelImg.complete) return;
   ctx.save();
-  ctx.translate(W / 2, H * 0.52);
-  ctx.rotate(-Math.PI / 2);                            // front of the car points up
-  ctx.rotate(-((fb.sl || 0) * Math.PI) / 180 * 0.6);   // show the slide: nose swings into the turn
-  ctx.scale(scale, scale);
-  const bw = bodyImg.naturalWidth, bh = bodyImg.naturalHeight;
-  if (shadowImg.complete) ctx.drawImage(shadowImg, -shadowImg.naturalWidth / 2 + 30, -shadowImg.naturalHeight / 2 + 40);
-  const steerRad = -carSteer * MAX_STEER_DEG * Math.PI / 180;
+  ctx.translate(o.dx, o.dy);
+  ctx.rotate(o.dr);
+  if (isMe) {   // a soft ring so you can always find yourself
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 0.18;
+    ctx.beginPath(); ctx.arc(0, 0, 3.2, 0, 7); ctx.stroke();
+  }
+  ctx.scale(1 / PPM, 1 / PPM);
+  if (shadowImg.complete) ctx.drawImage(shadowImg, -shadowImg.naturalWidth / 2 + 32, -shadowImg.naturalHeight / 2 + 45);
+  const steer = -(o.a || 0) * MAX_STEER_DEG * Math.PI / 180;
   WHEELS.forEach(([x, y], i) => {
     ctx.save();
     ctx.translate(x * PPM, (y + Math.sign(y) * SPREAD) * PPM);
-    if (i < 2) ctx.rotate(steerRad);
+    if (i < 2) ctx.rotate(steer);
     if (y > 0) ctx.scale(1, -1);   // rim edge faces outward on both sides
     ctx.drawImage(wheelImg, -wheelImg.naturalWidth / 2, -wheelImg.naturalHeight / 2);
     ctx.restore();
   });
-  ctx.drawImage(paintedBody, -bw / 2, -bh / 2);
+  ctx.drawImage(body, -body.width / 2, -body.height / 2);
   ctx.restore();
 }
 </script>

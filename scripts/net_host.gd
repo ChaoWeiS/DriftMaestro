@@ -8,9 +8,14 @@ extends Node
 ##
 ## If the server isn't running, the TV shows how to start it and keeps retrying.
 
+## Relay server address. Local PC: ws://127.0.0.1:8080/ws
+## Hosted (Render): wss://<your-service>.onrender.com/ws
+## Override without editing: Project Settings > driftmaestro/server_url,
+## or run with  -- --server=wss://...
 @export var server_ws := "ws://127.0.0.1:8080/ws"
-@export var server_http := "http://127.0.0.1:8080"
 @export var feedback_hz := 20.0
+
+var server_http := ""
 
 @onready var game = get_parent()   # game.gd
 
@@ -30,6 +35,16 @@ var _http: HTTPRequest
 
 
 func _ready() -> void:
+	if ProjectSettings.has_setting("driftmaestro/server_url"):
+		var configured := String(ProjectSettings.get_setting("driftmaestro/server_url")).strip_edges()
+		if configured != "":
+			server_ws = configured
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--server="):
+			server_ws = arg.trim_prefix("--server=")
+	if not server_ws.ends_with("/ws"):
+		server_ws = server_ws.trim_suffix("/") + "/ws"
+	server_http = server_ws.replace("wss://", "https://").replace("ws://", "http://").trim_suffix("/ws")
 	_build_panel()
 	_http = HTTPRequest.new()
 	add_child(_http)
@@ -50,6 +65,8 @@ func _process(dt: float) -> void:
 		if _fb_timer >= 1.0 / feedback_hz:
 			_fb_timer = 0.0
 			_send_feedback()
+			if not _net_ids.is_empty():
+				_send_world()
 	elif state == WebSocketPeer.STATE_CLOSED:
 		if _last_state != WebSocketPeer.STATE_CLOSED:
 			_on_disconnected()
@@ -74,6 +91,7 @@ func _handle(text: String) -> void:
 			if not _net_ids.has(id):
 				_net_ids.append(id)
 			_send({"t": "assign", "id": id, "color": "#" + car.paint_color.to_html(false)})
+			_send_map(id)
 		"leave":
 			var id := String(m.id)
 			game.remove_player(id)
@@ -99,6 +117,40 @@ func _send_feedback() -> void:
 			"v": roundi(car.speed * 3.6),
 			"sl": roundi(car.slip_deg),
 		})
+
+
+## The arena layout, so the phone can draw the surroundings. Sent once per phone.
+func _send_map(id: String) -> void:
+	var ground = get_node_or_null("../Ground")
+	if ground == null:
+		return
+	var cones := []
+	for c: Vector2 in ground.cones:
+		cones.append([snappedf(c.x, 0.1), snappedf(c.y, 0.1)])
+	var arena: Rect2 = ground.ARENA
+	var ring: Vector3 = ground.RING
+	_send({
+		"t": "map", "id": id,
+		"arena": [arena.position.x, arena.position.y, arena.size.x, arena.size.y],
+		"ring": [ring.x, ring.y, ring.z],
+		"cones": cones,
+	})
+
+
+## Every car's position for the phones' surround view (one message to all phones).
+## Per car: [id, x, y, rotation, vx, vy, turn rate, front-wheel angle (-1..1), colour]
+func _send_world() -> void:
+	var cars := []
+	for id in game.players:
+		var car: DriftCar = game.players[id].car
+		var p := car.position / DriftCar.METRE
+		cars.append([
+			id, snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(car.rotation, 0.001),
+			snappedf(car.velocity.x, 0.01), snappedf(car.velocity.y, 0.01), snappedf(-car.yaw_rate, 0.001),
+			snappedf(car.steer_angle / deg_to_rad(car.max_steer_deg), 0.01),
+			car.paint_color.to_html(false),
+		])
+	_send({"t": "w", "c": cars})
 
 
 func _send(obj: Dictionary) -> void:
@@ -154,10 +206,14 @@ func _build_panel() -> void:
 
 
 func _show_offline() -> void:
-	room_code = room_code   # keep the old code so phones can rejoin the same room
-	_title.text = "Phones: start the server"
-	_info.text = "In the project folder run:\ncd server\nnpm install   (first time)\nnpm start"
+	# room_code is kept so phones can rejoin the same room when we reconnect
 	_qr.texture = null
+	if server_ws.begins_with("wss://"):
+		_title.text = "Connecting…"
+		_info.text = "Waking up the online server.\nThe first connection can take up to a minute."
+	else:
+		_title.text = "Phones: start the server"
+		_info.text = "In the project folder run:\ncd server\nnpm install   (first time)\nnpm start"
 
 
 func _on_qr_loaded(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:

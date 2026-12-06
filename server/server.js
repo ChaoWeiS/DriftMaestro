@@ -15,7 +15,8 @@
 //   phone -> server  {t:"in", s, k, g, b, h}         steer -1..1 (+left), touching, gas, brake, handbrake
 //   server -> game   {t:"in", id, s, k, g, b, h}
 //   game  -> server  {t:..., id, ...}                anything with an id is passed to that phone
-//                                                    (assign colour, feedback for haptics/wheel)
+//                                                    (assign colour, map, feedback for haptics/wheel)
+//   game  -> server  {t:..., (no id)}                passed to every phone (world snapshot)
 //   server -> game   {t:"leave", id}                 server -> phones {t:"host_gone"}
 
 const http = require('http');
@@ -60,7 +61,18 @@ function rank(ip) {   // prefer typical home-router ranges
   return 3;
 }
 const HOST_IP = process.argv[2] || process.env.HOST_IP || lanAddress();
-const joinUrl = code => `http://${HOST_IP}:${PORT}/?r=${code}`;
+// Where phones should open the page. Hosted online (e.g. Render) this is the
+// public https address; on a home PC it is the PC's Wi-Fi address.
+const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
+const LAN_URL = `http://${HOST_IP}:${PORT}`;
+function baseUrlFor(req) {
+  if (PUBLIC_URL) return PUBLIC_URL;
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+  if (!host || /^(localhost|127\.|\[::1\])/.test(host)) return LAN_URL;   // game on this PC
+  const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+  return `${proto}://${host}`;
+}
+const joinUrl = (code, base) => `${base || (rooms.get(code) || {}).base || LAN_URL}/?r=${code}`;
 
 function newCode() {
   for (;;) {
@@ -92,6 +104,10 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(500); return res.end('qr failed');
     }
   }
+  if (p === '/health') {
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    return res.end('ok');
+  }
   if (p === '/info') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ ip: HOST_IP, port: PORT, rooms: [...rooms.keys()] }));
@@ -121,6 +137,7 @@ const rooms = new Map();
 const wss = new WebSocketServer({ server, path: '/ws', perMessageDeflate: false, maxPayload: 4096 });
 
 wss.on('connection', (ws, req) => {
+  ws.base = baseUrlFor(req);
   ws.role = null;      // "host" | "phone"
   ws.room = null;
   ws.id = null;
@@ -140,7 +157,7 @@ wss.on('connection', (ws, req) => {
         if (room && room.host && room.host.readyState === 1) { code = null; room = null; } // taken
         if (!code) code = newCode();
         if (!room) { room = { host: null, phones: new Map(), next: 1 }; rooms.set(code, room); }
-        room.host = ws; room.empty_since = null;
+        room.host = ws; room.empty_since = null; room.base = ws.base;
         ws.role = 'host'; ws.room = code;
         send(ws, { t: 'room', code, url: joinUrl(code) });
         // phones that waited through a game restart: announce them again
@@ -175,6 +192,12 @@ wss.on('connection', (ws, req) => {
       return;
     }
 
+    // host -> every phone (e.g. the world snapshot for the surround view)
+    if (ws.role === 'host' && m.id === undefined) {
+      const text = raw.toString();
+      for (const phone of room.phones.values()) send(phone, text);
+      return;
+    }
     // host -> one phone
     if (ws.role === 'host' && typeof m.id === 'string') {
       const phone = room.phones.get(m.id);
@@ -217,6 +240,10 @@ setInterval(() => {
 }, 5000);
 
 server.listen(PORT, '0.0.0.0', () => {
+  if (process.env.RENDER || PUBLIC_URL) {
+    console.log(`DriftMaestro relay listening on ${PORT}${PUBLIC_URL ? ' (' + PUBLIC_URL + ')' : ''}`);
+    return;
+  }
   console.log('');
   console.log('  DriftMaestro server running');
   console.log(`  Phones join at:  http://${HOST_IP}:${PORT}`);

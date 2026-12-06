@@ -42,7 +42,8 @@ Each phone gets its own car and colour. Players can join or leave at any time, a
 - **Left side: steering.** Slide your thumb left or right and the wheel turns with it. How far you slide sets the angle. Let go and it self-centres with the car.
 - **Right side: pedals.** Touch the brake or gas, then slide down to press it further.
 - **Handbrake:** the button above the pedals.
-- **Feedback:** the screen shows your car, speed and drifts. Android phones also buzz while you drift.
+- **Surround view:** the top of the screen is a high camera over your car. It shows the arena, cones and every car within about 35 m, including anyone coming up behind you. The view turns with your direction of travel, so you can see yourself slide in a drift.
+- **Feedback:** speed and a DRIFT badge are shown on screen. Android phones also buzz while you drift.
 
 **Keyboard test players** (no phone needed):
 
@@ -60,7 +61,25 @@ Ways to try a drift:
 
 Straighten up to regain grip.
 
-**If the phone page won't load:**
+### Hosting the server online (Render, free)
+
+Use this to play anywhere without running the server yourself, and to let phones on mobile data or other networks join. It's the same setup as Race2Jesus.
+
+1. **Create the server.** On [render.com](https://render.com), choose **New → Blueprint** and pick this repo. `render.yaml` creates a free web service called `driftmaestro-relay` in the Singapore region. You get an address like `https://driftmaestro-relay.onrender.com`.
+2. **Point the game at it.** In Godot, set **Project Settings → driftmaestro/server_url** to:
+   ```
+   wss://driftmaestro-relay.onrender.com/ws
+   ```
+   Use your service's actual name. Alternatively, run the game with `-- --server=wss://...`.
+3. **Join as usual.** Press ▶. The QR code now points phones to the online address.
+
+**How it behaves:**
+
+- **Sleep after idle.** A free Render service sleeps after about 15 minutes with no players. The first connection after that takes up to a minute, and the TV shows "Waking up the online server" meanwhile.
+- **Auto-deploy.** Every push to `main` updates the hosted server.
+- **Lag.** Inputs travel phone → Render (Singapore) → game PC. That's still quick in Singapore, but a local server on the same Wi-Fi is the snappiest option.
+
+**If the phone page won't load (local server):**
 
 - Check the address the server prints. If it shows the wrong network, restart the server with your PC's Wi-Fi IP:
   ```
@@ -79,7 +98,8 @@ scripts/ground.gd             arena drawing (asphalt, kerbs, cones)
 scripts/broadcast_camera.gd   camera that frames every car
 scripts/net_host.gd           connects to the server: room code + QR, phone players in, feedback out
 server/server.js              relay server: serves the phone page, room codes, passes inputs (~60/s/phone)
-server/public/index.html      the phone controller (wheel, pedals, handbrake, windscreen view)
+server/public/index.html      the phone controller (wheel, pedals, handbrake, surround view)
+render.yaml                   one-click online hosting of the server on Render
 shaders/car_paint.gdshader    repaints the car any colour using the paint mask
 assets/sprites/car/           body, wheel, paint mask, shadow (+ car.json)
 assets/ui/                    pedal art for the phone controller

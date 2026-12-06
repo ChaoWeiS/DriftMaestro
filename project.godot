@@ -18,6 +18,10 @@ window/size/viewport_height=1080
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[driftmaestro]
+
+server_url="ws://127.0.0.1:8080/ws"
+
 [physics]
 
 common/physics_ticks_per_second=60

@@ -4,15 +4,16 @@ extends Node2D
 
 const M := DriftCar.METRE
 const ARENA := Rect2(0, 0, 160, 100)
+const RING := Vector3(110, 50, 13)   # donut circle: centre x, y and radius (m)
 
 var cones: PackedVector2Array = []
 
 
 func _ready() -> void:
-	var c := Vector2(110, 50)
+	var c := Vector2(RING.x, RING.y)
 	for i in 20:
 		var a := TAU * i / 20.0
-		cones.append(c + Vector2(cos(a), sin(a)) * 13.0)
+		cones.append(c + Vector2(cos(a), sin(a)) * RING.z)
 	cones.append(c)
 	for i in 8:
 		cones.append(Vector2(30 + i * 9.0, 72 + (3.0 if i % 2 == 0 else -3.0)))
@@ -48,7 +49,7 @@ func _draw() -> void:
 		y += step
 		k += 1
 	# painted donut circle and start boxes
-	draw_arc(Vector2(110, 50) * M, 13.0 * M, 0, TAU, 96, Color(1, 1, 1, 0.5), 0.25 * M)
+	draw_arc(Vector2(RING.x, RING.y) * M, RING.z * M, 0, TAU, 96, Color(1, 1, 1, 0.5), 0.25 * M)
 	for i in 10:
 		var p := Vector2(20 + (i % 5) * 9, 20 + (i / 5) * 8)
 		draw_rect(Rect2((p - Vector2(2.6, 1.3)) * M, Vector2(5.2, 2.6) * M), Color(1, 1, 1, 0.35), false, 3.0)
