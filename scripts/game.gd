@@ -113,13 +113,24 @@ func _unhandled_input(event: InputEvent) -> void:
 				reset_all()
 
 
-func _physics_process(dt: float) -> void:
+const MAX_STEP := 1.0 / 120.0
+
+func _process(dt: float) -> void:
+	# Simulate every rendered frame (split into small steps) rather than at a
+	# fixed physics rate: no stepping/judder on 120-144 Hz screens.
+	dt = minf(dt, 0.1)
 	_read_keyboards(dt)
-	_collide_cars()
-	_walls()
+	var n := maxi(1, ceili(dt / MAX_STEP))
+	var h := dt / n
+	for i in n:
+		for car: DriftCar in cars_root.get_children():
+			car.step(h)
+		_collide_cars()
+		_walls()
+	_update_scores()
 
 
-func _process(_dt: float) -> void:
+func _update_scores() -> void:
 	var lines: PackedStringArray = []
 	var ranked := players.values()
 	ranked.sort_custom(func(a, b): return a.car.drift_score > b.car.drift_score)

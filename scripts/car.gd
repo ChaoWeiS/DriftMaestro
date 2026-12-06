@@ -126,7 +126,9 @@ func forward() -> Vector2:
 	return Vector2.RIGHT.rotated(rotation)
 
 
-func _physics_process(dt: float) -> void:
+## Advance the car by dt seconds. Called by game.gd every rendered frame
+## (in small sub-steps), so motion is smooth at any screen refresh rate.
+func step(dt: float) -> void:
 	var fwd := forward()
 	var right := fwd.orthogonal() * -1.0   # +90° = the car's right side (y points down)
 	var v_long := velocity.dot(fwd)
@@ -273,10 +275,14 @@ func _build_visuals() -> void:
 func _update_visuals() -> void:
 	_wheels["FL"].rotation = -steer_angle
 	_wheels["FR"].rotation = -steer_angle
-	var sliding := (drifting or handbrake) and speed > 4.0
+	var sliding := is_sliding()
 	for smoke in _smoke:
 		smoke.emitting = sliding and speed > 7.0
 	_lay_skids(sliding)
+
+
+func is_sliding() -> bool:
+	return (drifting or handbrake) and speed > 4.0
 
 
 # ---------------------------------------------------------------- skid marks

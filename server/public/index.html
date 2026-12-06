@@ -49,12 +49,13 @@
 
   #cockpit { position: relative; background: linear-gradient(#16181d, #0d0e11); overflow: hidden; }
   /* steering: left zone */
-  #steerZone { position: absolute; left: 0; top: 0; bottom: 0; width: 56%; }
-  #wheel { position: absolute; width: 92vw; max-width: 540px; aspect-ratio: 1; left: 50%; bottom: 0;
-    transform-origin: 50% 50%; pointer-events: none; will-change: transform; filter: drop-shadow(0 6px 10px #000c); }
+  #steerZone { position: absolute; left: 0; top: 0; bottom: 0; width: 58%; }
+  #wheel { position: absolute; width: 200px; height: 200px; left: 50%; top: 50%;
+    transform: translate(-50%, -50%); transform-origin: 50% 50%; pointer-events: none; will-change: transform;
+    filter: drop-shadow(0 6px 10px #000c); }
 
   /* pedals: right zone */
-  #pedalZone { position: absolute; right: 0; top: 0; bottom: 0; width: 44%; padding: 10px 10px max(14px, env(safe-area-inset-bottom));
+  #pedalZone { position: absolute; right: 0; top: 0; bottom: 0; width: 42%; padding: 10px 10px max(14px, env(safe-area-inset-bottom));
     display: grid; grid-template-rows: 26% 1fr; gap: 8px; }
   #hand { border-radius: 16px; background: #2a2e37; display: flex; align-items: center; justify-content: center;
     font-size: 15px; letter-spacing: 1px; color: #cfd3dc; border: 2px solid #3a3f4b; }
@@ -105,14 +106,14 @@
 <script>
 "use strict";
 // ------------------------------------------------------------------ settings
-const STEER_SWIPE = 0.32;      // fraction of screen width for full lock
-const WHEEL_TURN_DEG = 150;    // how far the on-screen wheel turns at full lock
+const WHEEL_LOCK_DEG = 270;    // turn the on-screen wheel this far (3/4 of a turn) for full lock
 const PEDAL_TRAVEL = 0.12;     // fraction of screen height for a full pedal press
 const SEND_MS = 16;            // ~60 inputs per second
 const MAX_STEER_DEG = 38;      // matches the car's max_steer_deg
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const capture = (el, id) => { try { el.setPointerCapture(id); } catch (e) {} };   // keep tracking a thumb that slides off
 
 // ------------------------------------------------------------------ state
 const input = { s: 0, k: 0, g: 0, b: 0, h: 0 };
@@ -160,7 +161,7 @@ function connect() {
         myId = m.id; joined = true;
         $('join').classList.add('hidden'); $('dash').classList.remove('hidden');
         $('me').textContent = myName; showStatus('');
-        resizeView();
+        resizeView(); layoutWheel();
         break;
       case 'assign':
         setPaint(m.color);
@@ -212,32 +213,54 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // ------------------------------------------------------------------ steering
-let steerPtr = null, steerStartX = 0, steerStartVal = 0;
-const steerZone = $('steerZone');
+// Turn the wheel like a real one: put your thumb anywhere on the left side and
+// circle it round the wheel. Up to 3/4 of a turn each way; let go and the wheel
+// returns to centre with the car.
+let wheelDeg = 0;            // on-screen wheel rotation, + = clockwise = turning right
+let wheelSize = 200;
+let steerPtr = null, lastAng = null;
+const steerZone = $('steerZone'), wheelEl = $('wheel');
+
+function layoutWheel() {
+  const r = steerZone.getBoundingClientRect();
+  wheelSize = Math.round(Math.min(r.width * 0.92, r.height * 0.92));
+  wheelEl.style.width = wheelEl.style.height = wheelSize + 'px';
+}
+function fingerAngle(e) {
+  const r = steerZone.getBoundingClientRect();
+  const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+  if (Math.hypot(dx, dy) < wheelSize * 0.12) return null;   // too close to the hub to read a direction
+  return Math.atan2(dy, dx) * 180 / Math.PI;
+}
 steerZone.addEventListener('pointerdown', e => {
   if (steerPtr !== null) return;
-  steerPtr = e.pointerId; steerZone.setPointerCapture(e.pointerId);
-  steerStartX = e.clientX; steerStartVal = shownSteer;   // grab the wheel where it is
+  steerPtr = e.pointerId; capture(steerZone, e.pointerId);
+  lastAng = fingerAngle(e);
   input.k = 1;
 });
 steerZone.addEventListener('pointermove', e => {
   if (e.pointerId !== steerPtr) return;
-  const dx = (steerStartX - e.clientX) / (innerWidth * STEER_SWIPE);   // slide left = +steer (left)
-  shownSteer = clamp(steerStartVal + dx, -1, 1);
+  const a = fingerAngle(e);
+  if (a !== null && lastAng !== null) {
+    const d = ((a - lastAng + 540) % 360) - 180;          // shortest way round
+    wheelDeg = clamp(wheelDeg + d, -WHEEL_LOCK_DEG, WHEEL_LOCK_DEG);
+  }
+  lastAng = a;
 });
 const steerUp = e => {
   if (e.pointerId !== steerPtr) return;
-  steerPtr = null; input.k = 0;   // let go: the wheel now follows the car's self-centring
+  steerPtr = null; lastAng = null; input.k = 0;   // let go: the wheel now follows the car's self-centring
 };
 steerZone.addEventListener('pointerup', steerUp);
 steerZone.addEventListener('pointercancel', steerUp);
+addEventListener('resize', layoutWheel);
 
 // ------------------------------------------------------------------ pedals
 function pedal(el, key) {
   let ptr = null, startY = 0;
   el.addEventListener('pointerdown', e => {
     if (ptr !== null) return;
-    ptr = e.pointerId; el.setPointerCapture(ptr); startY = e.clientY;
+    ptr = e.pointerId; capture(el, ptr); startY = e.clientY;
     input[key] = 0.08;   // a touch already rests on the pedal a little
     buzz(8);
   });
@@ -253,7 +276,7 @@ pedal($('gas'), 'g');
 pedal($('brake'), 'b');
 
 const hand = $('hand');
-hand.addEventListener('pointerdown', e => { hand.setPointerCapture(e.pointerId); input.h = 1; buzz(25); });
+hand.addEventListener('pointerdown', e => { capture(hand, e.pointerId); input.h = 1; buzz(25); });
 const handUp = () => { input.h = 0; };
 hand.addEventListener('pointerup', handUp);
 hand.addEventListener('pointercancel', handUp);
@@ -323,11 +346,11 @@ function paintedBody(hex) {
 
 function onWorld(list) {
   const now = performance.now(), seen = new Set();
-  for (const [id, x, y, r, vx, vy, w, a, col] of list) {
+  for (const [id, x, y, r, vx, vy, w, a, col, sliding] of list) {
     seen.add(id);
     let o = cars.get(id);
     if (!o) { o = { dx: x, dy: y, dr: r }; cars.set(id, o); }
-    Object.assign(o, { x, y, r, vx, vy, w, a, col, t: now });
+    Object.assign(o, { x, y, r, vx, vy, w, a, col, sliding, t: now });
   }
   for (const id of [...cars.keys()]) if (!seen.has(id)) cars.delete(id);
 }
@@ -344,9 +367,10 @@ let lastFrame = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - lastFrame) / 1000); lastFrame = now;
 
-  // the on-screen wheel: under your finger while touching, otherwise it follows the car's wheel back to centre
-  if (!input.k) shownSteer += (carSteer - shownSteer) * (1 - Math.exp(-14 * dt));
-  $('wheel').style.transform = `translate(-50%, 50%) rotate(${-shownSteer * WHEEL_TURN_DEG}deg)`;
+  // the on-screen wheel: under your thumb while touching, otherwise it follows the car's wheel back to centre
+  if (!input.k) wheelDeg += (-carSteer * WHEEL_LOCK_DEG - wheelDeg) * (1 - Math.exp(-14 * dt));
+  shownSteer = -wheelDeg / WHEEL_LOCK_DEG;              // + = left
+  wheelEl.style.transform = `translate(-50%, -50%) rotate(${wheelDeg}deg)`;
   drawPedals();
 
   if (!$('dash').classList.contains('hidden')) drawView(now, dt);
@@ -381,6 +405,8 @@ function drawView(now, dt) {
   ctx.translate(-camX, -camY);
 
   drawArena();
+  laySkids();
+  drawSkids();
   const sorted = [...cars.entries()].sort((a, b) => (a[0] === myId) - (b[0] === myId));   // you on top
   for (const [id, o] of sorted) drawCar(o, id === myId);
 }
@@ -414,6 +440,42 @@ function drawArena() {
     ctx.fillStyle = '#ff730d'; ctx.beginPath(); ctx.arc(x, y, 0.3, 0, 7); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 0.12, 0, 7); ctx.fill();
   }
+}
+
+// skid marks: laid behind the rear wheels of any car the game says is sliding
+const skids = [];                 // polylines in world metres: [x0, y0, x1, y1, ...]
+const skidNow = new Map();        // car id + wheel -> the polyline being drawn
+const MAX_SKIDS = 260;
+const REAR = [[-1.0947, -0.8805], [-1.0947, 0.8805]];
+function laySkids() {
+  for (const [id, o] of cars) {
+    REAR.forEach(([lx, ly], k) => {
+      const key = id + ':' + k;
+      if (!o.sliding) { skidNow.delete(key); return; }
+      const c = Math.cos(o.dr), s = Math.sin(o.dr);
+      const x = o.dx + lx * c - ly * s, y = o.dy + lx * s + ly * c;
+      let line = skidNow.get(key);
+      if (!line || line.length > 240) {
+        line = line ? [line[line.length - 2], line[line.length - 1], x, y] : [x, y];
+        skids.push(line); skidNow.set(key, line);
+        if (skids.length > MAX_SKIDS) skids.shift();
+        return;
+      }
+      const n = line.length;
+      if (Math.hypot(x - line[n - 2], y - line[n - 1]) > 0.3) line.push(x, y);
+    });
+  }
+}
+function drawSkids() {
+  ctx.strokeStyle = 'rgba(13,13,13,0.35)'; ctx.lineWidth = 0.22;
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (const l of skids) {
+    if (l.length < 4) continue;
+    ctx.moveTo(l[0], l[1]);
+    for (let i = 2; i < l.length; i += 2) ctx.lineTo(l[i], l[i + 1]);
+  }
+  ctx.stroke();
 }
 
 function drawCar(o, isMe) {

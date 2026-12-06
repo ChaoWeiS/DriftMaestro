@@ -161,7 +161,7 @@ func _send_map(id: String) -> void:
 
 
 ## Every car's position for the phones' surround view (one message to all phones).
-## Per car: [id, x, y, rotation, vx, vy, turn rate, front-wheel angle (-1..1), colour]
+## Per car: [id, x, y, rotation, vx, vy, turn rate, front-wheel angle (-1..1), colour, sliding 0/1]
 func _send_world() -> void:
 	var cars := []
 	for id in game.players:
@@ -172,6 +172,7 @@ func _send_world() -> void:
 			snappedf(car.velocity.x, 0.01), snappedf(car.velocity.y, 0.01), snappedf(-car.yaw_rate, 0.001),
 			snappedf(car.steer_angle / deg_to_rad(car.max_steer_deg), 0.01),
 			car.paint_color.to_html(false),
+			1 if car.is_sliding() else 0,
 		])
 	_send({"t": "w", "c": cars})
 
