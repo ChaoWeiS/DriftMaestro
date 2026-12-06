@@ -169,6 +169,7 @@ func _send_map(id: String = "") -> void:
 		"name": t.name,
 		"width": t.width,
 		"pts": t.compact_points(),
+		"marks": t.compact_markers(),
 		"bounds": [b.position.x, b.position.y, b.size.x, b.size.y],
 	}
 	if id != "":

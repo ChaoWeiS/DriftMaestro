@@ -464,7 +464,7 @@ function setTrack(m) {
     if (turn / span > 1 / 70) kerbs.push(i);
   }
   const p0 = c[0], p1 = c[1];
-  arena = { c, L, R, kerbs, nrm, hw, bounds: m.bounds, start: [p0, Math.atan2(p1[1] - p0[1], p1[0] - p0[0])] };
+  arena = { c, L, R, kerbs, nrm, hw, bounds: m.bounds, marks: m.marks || [], start: [p0, Math.atan2(p1[1] - p0[1], p1[0] - p0[0])] };
   document.title = 'DriftMaestro – ' + trackName;
 }
 
@@ -503,6 +503,15 @@ function drawArena() {
     ctx.beginPath(); ctx.moveTo(E[0][0], E[0][1]);
     for (let i = 1; i <= n; i++) ctx.lineTo(E[i % n][0], E[i % n][1]);
     ctx.stroke();
+  }
+  // brake marker boards (200 / 150 / 100 / 50 m before corners), upright for drivers heading in
+  ctx.font = 'bold 40px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const [x, y, a, d] of arena.marks) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2);
+    ctx.fillStyle = '#19191e'; ctx.fillRect(-1.55, -1.05, 3.1, 2.1);
+    ctx.fillStyle = '#f7f7f7'; ctx.fillRect(-1.4, -0.9, 2.8, 1.8);
+    ctx.fillStyle = '#141418'; ctx.save(); ctx.scale(1 / 38, 1 / 38); ctx.fillText(String(d), 0, 2); ctx.restore();   // 40px text scaled to ~1 m
+    ctx.restore();
   }
   // chequered start line
   const [[sx, sy], ang] = arena.start, sq = (hw * 2) / Math.max(4, Math.round(hw * 2));

@@ -28,6 +28,8 @@ Pick a track with ◀ ▶ at the bottom of the TV, set the laps with − / +, an
 - **Win:** first to finish the laps. Everyone else then has 30 seconds to finish.
 - **Grass:** you can cut across, but it's slow and slippery.
 - **Checkpoints:** laps only count if you go all the way round.
+- **Brake boards:** 200, 150, 100 and 50 m boards stand on the outside before each corner, as many as fit on the straight leading into it.
+- **TV camera:** it looks ahead of the cars, so they sit towards the back of the screen with the road ahead revealed, and it zooms out the faster they go.
 - **Between races:** everyone drives freely, and new players can join at any time.
 
 The phone shows your position, the lap number, the countdown and where you finished. Keyboard shortcuts: **F5** start/stop the race, **[ ]** change track.

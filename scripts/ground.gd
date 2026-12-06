@@ -87,5 +87,18 @@ func _draw() -> void:
 				(o - f * 2.6 - s * 1.3) * M, (o - f * 2.6 + s * 1.3) * M, (o + f * 2.6 + s * 1.3) * M])
 			draw_polyline(box, Color(1, 1, 1, 0.45), 0.15 * M)
 
+	# brake marker boards, readable by drivers heading into the corner
+	var font := ThemeDB.fallback_font
+	for mk in track.markers:
+		draw_set_transform(mk.pos * M, mk.angle + PI / 2.0, Vector2.ONE)
+		var board := Rect2(Vector2(-1.4, -0.9) * M, Vector2(2.8, 1.8) * M)
+		draw_rect(board.grow(0.15 * M), Color(0.1, 0.1, 0.12))
+		draw_rect(board, Color(0.97, 0.97, 0.97))
+		var text := str(mk.dist)
+		var fs := int(0.95 * M)
+		var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		draw_string(font, Vector2(-tw * 0.5, 0.34 * M), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.08, 0.08, 0.1))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 	# outer barrier
 	draw_rect(Rect2(b.position * M, b.size * M), Color(0.85, 0.87, 0.9), false, 0.8 * M)

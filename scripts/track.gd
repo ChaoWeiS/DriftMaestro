@@ -23,6 +23,12 @@ var curvature := PackedFloat32Array()  # 1/radius at each sample (+ = turning le
 var cum := PackedFloat32Array()   # distance from the start line at each sample
 var length := 0.0
 var bounds := Rect2()
+## Brake marker boards (200/150/100/50 m before each corner), each
+## {"pos": Vector2, "angle": travel direction, "dist": 200}
+var markers: Array = []
+
+const CORNER_CURVE := 1.0 / 45.0        # corners tighter than a 45 m radius get brake boards
+const MARKER_DISTS := [200, 150, 100, 50]
 
 
 # ---------------------------------------------------------------- loading / saving
@@ -139,6 +145,48 @@ func rebuild() -> void:
 	for p in pts:
 		r = r.expand(p)
 	bounds = r.grow(width * 0.5 + 30.0)
+	_place_markers()
+
+
+## 200/150/100/50 boards before each corner, on the outside of the approach,
+## only as many as fit on the straight before it.
+func _place_markers() -> void:
+	markers.clear()
+	var m := pts.size()
+	var sharp := []
+	sharp.resize(m)
+	for i in m:
+		sharp[i] = absf(curvature[i]) > CORNER_CURVE
+	for e in m:
+		if not sharp[e]:
+			continue
+		var entry := true
+		for k in range(1, 8):
+			if sharp[posmod(e - k, m)]:
+				entry = false
+				break
+		if not entry:
+			continue
+		# length of straight before this corner
+		var back := 0.0
+		var k := e
+		while back < 260.0:
+			k = posmod(k - 1, m)
+			if sharp[k]:
+				break
+			back += pts[k].distance_to(pts[(k + 1) % m])
+		# outside of the corner: a left-hander puts the boards on the right
+		var side := -1.0 if curvature[e] > 0.0 else 1.0
+		for d: int in MARKER_DISTS:
+			if back < d + 10.0:
+				continue
+			var pose := pose_at(cum[e] - d)
+			var left := Vector2(pose.x.y, -pose.x.x)
+			markers.append({
+				"pos": pose.origin + left * side * (width * 0.5 + 2.8),
+				"angle": pose.get_rotation(),
+				"dist": d,
+			})
 
 
 func sample_count() -> int:
@@ -196,6 +244,14 @@ func grid_slot(k: int) -> Transform2D:
 	var pose := pose_at(-8.0 - row * 7.5)
 	var left := Vector2(pose.x.y, -pose.x.x)
 	return Transform2D(pose.get_rotation(), pose.origin + left * side * minf(3.4, width * 0.25))
+
+
+## Brake boards for sending to phones: [x, y, angle, dist] each.
+func compact_markers() -> Array:
+	var out := []
+	for mk in markers:
+		out.append([snappedf(mk.pos.x, 0.1), snappedf(mk.pos.y, 0.1), snappedf(mk.angle, 0.01), mk.dist])
+	return out
 
 
 ## Sample points for sending to phones: every other sample, rounded.
