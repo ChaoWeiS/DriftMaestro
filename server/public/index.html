@@ -31,7 +31,7 @@
   #join .err { color: #ff6b6b; min-height: 1.2em; }
 
   /* ---------------- dashboard */
-  #dash { position: fixed; inset: 0; display: grid; grid-template-rows: 47% 53%; }
+  #dash { position: fixed; inset: 0; display: grid; grid-template-rows: 65% 35%; }
   #screen { position: relative; background: #33693a;
     border-bottom: 3px solid #000; overflow: hidden; }
   #screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -50,21 +50,18 @@
   #cockpit { position: relative; background: linear-gradient(#16181d, #0d0e11); overflow: hidden; }
   /* steering: left zone */
   #steerZone { position: absolute; left: 0; top: 0; bottom: 0; width: 56%; }
-  #wheel { position: absolute; width: 96vw; max-width: 560px; aspect-ratio: 1; left: 50%; bottom: 0;
+  #wheel { position: absolute; width: 92vw; max-width: 540px; aspect-ratio: 1; left: 50%; bottom: 0;
     transform-origin: 50% 50%; pointer-events: none; will-change: transform; filter: drop-shadow(0 6px 10px #000c); }
-  #steerHint { position: absolute; top: 12px; left: 0; right: 0; text-align: center; color: var(--dim); font-size: 13px; }
-  #steerBar { position: absolute; top: 34px; left: 12%; right: 12%; height: 6px; border-radius: 3px; background: #2a2e37; }
-  #steerDot { position: absolute; top: -4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--paint); left: 50%; }
 
   /* pedals: right zone */
   #pedalZone { position: absolute; right: 0; top: 0; bottom: 0; width: 44%; padding: 10px 10px max(14px, env(safe-area-inset-bottom));
-    display: grid; grid-template-rows: 22% 1fr; gap: 10px; }
+    display: grid; grid-template-rows: 26% 1fr; gap: 8px; }
   #hand { border-radius: 16px; background: #2a2e37; display: flex; align-items: center; justify-content: center;
     font-size: 15px; letter-spacing: 1px; color: #cfd3dc; border: 2px solid #3a3f4b; }
   #hand.on { background: #e8453c; border-color: #ff7a72; color: #fff; }
   #pedals { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .pedal { position: relative; border-radius: 16px; background: #1d2027; border: 2px solid #2b303a; overflow: hidden; }
-  .pedal img { position: absolute; left: 10%; width: 80%; top: 10%; height: 62%; object-fit: contain;
+  .pedal img { position: absolute; left: 10%; width: 80%; top: 8%; height: 66%; object-fit: contain;
     transform-origin: 50% 0; will-change: transform; filter: drop-shadow(0 4px 6px #000); pointer-events: none; }
   .pedal .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; opacity: .28; pointer-events: none; }
   #gas .fill { background: #3ad16b; } #brake .fill { background: #e8453c; }
@@ -93,8 +90,6 @@
   </div>
   <div id="cockpit">
     <div id="steerZone">
-      <div id="steerHint">slide to steer</div>
-      <div id="steerBar"><div id="steerDot"></div></div>
       <img id="wheel" src="wheel.png" alt="" draggable="false">
     </div>
     <div id="pedalZone">
@@ -112,7 +107,7 @@
 // ------------------------------------------------------------------ settings
 const STEER_SWIPE = 0.32;      // fraction of screen width for full lock
 const WHEEL_TURN_DEG = 150;    // how far the on-screen wheel turns at full lock
-const PEDAL_TRAVEL = 0.16;     // fraction of screen height for a full pedal press
+const PEDAL_TRAVEL = 0.12;     // fraction of screen height for a full pedal press
 const SEND_MS = 16;            // ~60 inputs per second
 const MAX_STEER_DEG = 38;      // matches the car's max_steer_deg
 
@@ -352,7 +347,6 @@ function frame(now) {
   // the on-screen wheel: under your finger while touching, otherwise it follows the car's wheel back to centre
   if (!input.k) shownSteer += (carSteer - shownSteer) * (1 - Math.exp(-14 * dt));
   $('wheel').style.transform = `translate(-50%, 50%) rotate(${-shownSteer * WHEEL_TURN_DEG}deg)`;
-  $('steerDot').style.left = `${50 - shownSteer * 50}%`;
   drawPedals();
 
   if (!$('dash').classList.contains('hidden')) drawView(now, dt);
