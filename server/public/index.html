@@ -335,7 +335,7 @@ function onFeedback() {
 // about 30 m top-to-bottom when slow, up to ~75 m flat out. Your car also
 // slides lower on screen at speed, so more of the view is road ahead.
 const VIEW_SLOW = 30, VIEW_FAST = 75, FAST_MS = 50;   // metres, metres, m/s (180 km/h)
-const CAR_Y_SLOW = 0.55, CAR_Y_FAST = 0.68;
+const CAR_Y_SLOW = 0.70, CAR_Y_FAST = 0.86;   // fraction of the view height: lower = more road ahead
 let viewMetres = VIEW_SLOW, carY = CAR_Y_SLOW;
 const view = $('view'), ctx = view.getContext('2d');
 const img = name => { const i = new Image(); i.src = '/car/' + name; return i; };
