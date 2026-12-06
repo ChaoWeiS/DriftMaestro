@@ -18,9 +18,10 @@ func _process(dt: float) -> void:
 	var cars := _cars.get_children()
 	if cars.is_empty():
 		return
-	var box := Rect2(cars[0].position, Vector2.ZERO)
-	for c in cars:
-		box = box.expand(c.position + c.get("velocity") * DriftCar.METRE * 0.4)
+	var first: Node2D = cars[0]
+	var box := Rect2(first.position, Vector2.ZERO)
+	for c: DriftCar in cars:
+		box = box.expand(c.position + c.velocity * DriftCar.METRE * 0.4)
 		box = box.expand(c.position)
 	box = box.grow(margin_m * DriftCar.METRE)
 	var view := get_viewport_rect().size

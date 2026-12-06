@@ -121,7 +121,7 @@ func _read_keyboards(dt: float) -> void:
 
 
 # ---------------------------------------------------------------- bumping
-const CAR_CIRCLES := [Vector2(1.25, 0.0), Vector2(-1.25, 0.0)]   # metres, along the car
+const CAR_CIRCLES: Array[Vector2] = [Vector2(1.25, 0.0), Vector2(-1.25, 0.0)]   # metres, along the car
 const CAR_RADIUS := 0.95
 const BOUNCE := 0.35
 
@@ -133,8 +133,8 @@ func _collide_cars() -> void:
 			var b: DriftCar = cars[j]
 			if a.position.distance_to(b.position) > 6.0 * DriftCar.METRE:
 				continue
-			for ca in CAR_CIRCLES:
-				for cb in CAR_CIRCLES:
+			for ca: Vector2 in CAR_CIRCLES:
+				for cb: Vector2 in CAR_CIRCLES:
 					var pa := a.position / DriftCar.METRE + ca.rotated(a.rotation)
 					var pb := b.position / DriftCar.METRE + cb.rotated(b.rotation)
 					var d := pb - pa
