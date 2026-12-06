@@ -21,6 +21,14 @@ Built with **Godot 4.5** in 2D, using the Compatibility renderer so it can run i
 - Personal cars: paint and decals saved on the phone, so they join any race you enter.
 - Many players at once, in the same room first and remote later.
 
+## Playing in a browser (no install)
+
+**TV:** open **https://chaoweis.github.io/DriftMaestro/**, press F11 for full screen, then scan the QR code with phones.
+
+GitHub builds and publishes this page automatically on every push to `main` (`.github/workflows/build.yml`). It connects to the hosted server. To use a different server, add `?server=wss://...` to the address.
+
+Each build also produces a Windows `.exe`, which you can download from the run's *Artifacts* on the Actions tab.
+
 ## Running it
 
 You need **Godot 4.5+** and **Node.js** (LTS, from nodejs.org).
@@ -98,6 +106,8 @@ scripts/net_host.gd           connects to the server: room code + QR, phone play
 server/server.js              relay server: serves the phone page, room codes, passes inputs (~60/s/phone)
 server/public/index.html      the phone controller (wheel, pedals, handbrake, surround view)
 render.yaml                   one-click online hosting of the server on Render
+.github/workflows/build.yml   web build -> GitHub Pages (+ Windows .exe) on every push
+export_presets.cfg            Godot export settings (Web, Windows)
 shaders/car_paint.gdshader    repaints the car any colour using the paint mask
 assets/sprites/car/           body, wheel, paint mask, shadow (+ car.json)
 assets/ui/                    pedal art for the phone controller

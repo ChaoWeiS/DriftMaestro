@@ -91,6 +91,8 @@ function send(ws, obj) {
 
 // ------------------------------------------------------------------ http
 const server = http.createServer(async (req, res) => {
+  // the web version of the game runs on another site (GitHub Pages) and loads the QR from here
+  res.setHeader('Access-Control-Allow-Origin', '*');
   const url = new URL(req.url, 'http://x');
   let p = decodeURIComponent(url.pathname);
 

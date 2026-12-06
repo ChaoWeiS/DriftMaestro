@@ -42,6 +42,11 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--server="):
 			server_ws = arg.trim_prefix("--server=")
+	if OS.has_feature("web"):
+		# web version: ?server=wss://... in the page address picks another relay
+		var from_url = JavaScriptBridge.eval("new URLSearchParams(location.search).get('server') || ''")
+		if typeof(from_url) == TYPE_STRING and from_url != "":
+			server_ws = from_url
 	if not server_ws.ends_with("/ws"):
 		server_ws = server_ws.trim_suffix("/") + "/ws"
 	server_http = server_ws.replace("wss://", "https://").replace("ws://", "http://").trim_suffix("/ws")
