@@ -32,6 +32,11 @@ IDLE = (0.45, 2.5)       # idle at the start: pitch held steady like the other l
 ON_RPMS = [1150, 1400, 1650, 1900, 2250, 2700, 3150, 3600]
 SMOOTH_BELOW = 0         # on throttle below this, use the off-throttle loops instead (0 = off)
 OFF_RPMS = [1100, 1550, 2050, 2700, 3300]
+# Simple set (cleaner): a few long loops from nearly steady stretches, used both on and
+# off throttle (off is played quieter and darker by the game). (span, pitch Hz, seconds)
+SIMPLE = [((12.0, 16.0), 167.0, 3.0),    # top gear, pitch barely moving: the main sound
+          ((23.5, 25.4), 370.0, 0.8)]    # turbo pull: the top of the rev range
+OFF_GAIN = 0.5
 LOOP_SEC = 1.5           # wanted length of each steady-pitch loop (longer = less noticeable repeat)
 XFADE = 0.12             # crossfade where the loop joins
 
@@ -96,7 +101,7 @@ def track(y):
     return t, np.convolve(f0, np.ones(9) / 9, 'same')
 
 
-def steady_loop(y, t, f0, span, target_hz):
+def steady_loop(y, t, f0, span, target_hz, loop_sec=None):
     """Warp the part of `span` around target_hz to exactly target_hz, return a seamless loop."""
     a, b = span
     m = (t >= a) & (t <= b)
@@ -105,7 +110,7 @@ def steady_loop(y, t, f0, span, target_hz):
     ph = np.concatenate([[0], np.cumsum((fs[1:] + fs[:-1]) / 2 * np.diff(ts))])
     j = int(np.argmin(np.abs(fs - target_hz)))          # where the sweep passes the target
     avail = ph[-1] - ph[0]                              # cycles the stretch holds
-    cycles = int(min(target_hz * LOOP_SEC, avail - target_hz * XFADE * 1.6))
+    cycles = int(min(target_hz * (loop_sec or LOOP_SEC), avail - target_hz * XFADE * 1.6))
     need = cycles + target_hz * XFADE * 1.5
     c0 = ph[j] - need / 2
     c0 = max(ph[0], min(c0, ph[-1] - need))
@@ -235,7 +240,17 @@ if __name__ == '__main__':
     idle_loop, _ = steady_loop(y, t, f0, IDLE, idle_hz)
     write_wav(os.path.join(OUT, 'rec_idle.wav'), idle_loop, 0.9 / peak * 1.1)
     print('rec_idle.wav', f'{idle_hz:.1f} Hz, {len(idle_loop) / R:.2f}s')
-    for kind, rpms, spans in (('on', ON_RPMS, RISES), ('off', OFF_RPMS, FALLS)):
+    if SIMPLE:
+        for span, hz, sec in SIMPLE:
+            loop, rng = steady_loop(y, t, f0, span, hz, sec)
+            rpm = round(hz * RPM_PER_HZ)
+            fn = f'rec_main_{rpm}.wav'
+            write_wav(os.path.join(OUT, fn), loop, 0.9 / peak)
+            info['on'].append({'file': fn, 'rpm': rpm})
+            print(fn, f'from {span}, pitch {rng[0]:.0f}-{rng[1]:.0f} Hz, {len(loop) / R:.2f}s')
+        info['off'] = list(info['on'])
+        info['off_gain'] = OFF_GAIN
+    for kind, rpms, spans in (() if SIMPLE else (('on', ON_RPMS, RISES), ('off', OFF_RPMS, FALLS))):
         for rpm in rpms:
             hz = rpm / RPM_PER_HZ
             span = best_span(spans, t, f0, hz)

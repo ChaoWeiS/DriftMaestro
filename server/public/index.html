@@ -139,8 +139,8 @@
   /* rev counter / speedo */
   #speed { display: none; }
   /* rev counter + speed + gear, tucked into the bottom-right corner of the road view */
-  #screen #tach { position: absolute; inset: auto; right: 6px; bottom: 6px; width: min(200px, 52%); height: 76px; pointer-events: none; }
-  body.tilt #screen #tach { right: calc(19% + max(12px, env(safe-area-inset-right)) + 10px); bottom: max(10px, env(safe-area-inset-bottom)); width: 215px; height: 80px; }
+  #screen #tach { position: absolute; inset: auto; right: 6px; bottom: 6px; width: min(200px, 51%); height: 96px; pointer-events: none; }
+  body.tilt #screen #tach { right: calc(19% + max(12px, env(safe-area-inset-right)) + 10px); bottom: max(10px, env(safe-area-inset-bottom)); width: 210px; height: 100px; }
 
   /* mode picker on the join screen */
   #modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(320px, 100%); }
@@ -461,7 +461,7 @@ const EngineSound = {
     try {
       this.info = await (await fetch('/audio/engine.json')).json();
       const decode = data => new Promise((ok, no) => this.ac.decodeAudioData(data, ok, no));
-      const files = [this.info.idle.file, ...this.info.on.map(e => e.file), ...this.info.off.map(e => e.file)];
+      const files = [...new Set([this.info.idle.file, ...this.info.on.map(e => e.file)])];
       if (this.info.turbo) files.push(this.info.turbo.whistle, this.info.turbo.blow_off);
       const got = await Promise.all(files.map(async f => decode(await (await fetch('/audio/' + f)).arrayBuffer())));
       this.bufs = {}; files.forEach((f, i) => { this.bufs[f] = got[i]; });
@@ -481,8 +481,8 @@ const EngineSound = {
       src.start(0, Math.random() * src.buffer.duration);
       return { src, g, rpm: e.rpm };
     };
-    // each set runs from the idle loop up; the idle loop is shared by both
-    this.sets = { on: [info.idle, ...info.on].map(layer), off: [info.idle, ...info.off].map(layer) };
+    // one set of loops, idle upwards; each plays once (two copies of a loop out of step sound smeared)
+    this.set = [info.idle, ...info.on].map(layer);
     // turbo: its own whistle (not through the engine's tone filter) and the blow-off valve
     this.boost = 0; this.bovReady = true;
     if (info.turbo && this.bufs[info.turbo.whistle]) {
@@ -504,18 +504,17 @@ const EngineSound = {
     return w;
   },
   update(dt, rpm, throttle) {
-    if (!this.sets || !this.spec) return;
+    if (!this.set || !this.spec) return;
     const S = this.spec, t = this.ac.currentTime, idle = this.info.idle.rpm;
     const sr = idle + (rpm - S.idle) / Math.max(1, S.redline - S.idle) * (S.soundTop - idle);
     this.load += (throttle - this.load) * (1 - Math.exp(-12 * dt));
-    const loads = { on: Math.sqrt(this.load), off: Math.sqrt(1 - this.load) };
-    for (const kind of ['on', 'off']) {
-      const set = this.sets[kind], w = this.weights(set, sr);
-      set.forEach((L, i) => {
-        L.g.gain.setTargetAtTime(w[i] * loads[kind], t, 0.03);
-        L.src.playbackRate.setTargetAtTime(Math.max(0.2, sr / L.rpm), t, 0.02);
-      });
-    }
+    // off the throttle: same loops, quieter (and darker, below)
+    const offGain = this.info.off_gain == null ? 0.5 : this.info.off_gain;
+    const gain = this.load + offGain * (1 - this.load), w = this.weights(this.set, sr);
+    this.set.forEach((L, i) => {
+      L.g.gain.setTargetAtTime(w[i] * gain, t, 0.03);
+      L.src.playbackRate.setTargetAtTime(Math.max(0.2, sr / L.rpm), t, 0.02);
+    });
     this.master.gain.setTargetAtTime(0.5 * (0.6 + 0.4 * rpm / S.redline), t, 0.05);
     this.updateTurbo(dt, rpm, throttle, t);
     // full range always; the top end is turned down a little at low revs (smoother) and back up near the redline
@@ -544,9 +543,9 @@ const EngineSound = {
     this.token = null;
     if (this.tone) { try { this.tone.disconnect(); this.bass.disconnect(); } catch (e) {} this.tone = null; }
     if (this.turbo) { try { this.turbo.src.stop(); this.turbo.g.disconnect(); } catch (e) {} this.turbo = null; }
-    if (this.sets) for (const set of Object.values(this.sets)) for (const L of set) { try { L.src.stop(); } catch (e) {} }
+    if (this.set) for (const L of this.set) { try { L.src.stop(); } catch (e) {} }
     if (this.master) { try { this.master.disconnect(); } catch (e) {} }
-    this.sets = null; this.master = null;
+    this.set = null; this.master = null;
   },
   setOn(v) {
     this.on = v; localStorage.setItem('dm_sound', v ? 'on' : 'off');
@@ -564,6 +563,37 @@ const tachCanvas = document.getElementById('tach');
 const TACH_FONT = "'Exo 2 Dash', system-ui, sans-serif";
 try { document.fonts.load(`italic 800 20px ${TACH_FONT}`); } catch (e) {}
 // The scale (1..N thousand rpm, last thousand red) follows the car's redline; revs, speed and gear are live.
+// Shape: an L with a rounded corner hugging the speed: up its left side, round the corner, along its top.
+// Laid out from the text itself (sized for a 3-digit speed so it doesn't move as the speed changes).
+function tachLayout(g, W, H) {
+  const L = { fs: Math.round(H * 0.5), us: Math.round(H * 0.13), base: H * 0.96 };
+  L.gs = H * 0.36; L.gx = W - L.gs - 3; L.gy = L.base - L.gs;
+  g.font = `italic 800 ${L.us}px ${TACH_FONT}`; L.unitW = g.measureText('km/h').width;
+  g.font = `italic 800 ${L.fs}px ${TACH_FONT}`; L.numW = g.measureText('188').width;
+  L.speedRight = L.gx - 6;                                       // km/h ends here, speed before it
+  L.speedLeft = L.speedRight - L.unitW - 4 - L.numW;
+  L.x0 = L.speedLeft - H * 0.07;                                 // bar's inner edge: just left of the digits
+  L.yTop = L.base - L.fs * 0.74 - H * 0.08;                      // and just above them
+  L.yBot = H * 0.98; L.xEnd = W - 3;
+  L.rc = Math.min(H * 0.34, (L.yBot - L.yTop) * 0.8);
+  return L;
+}
+function tachPath(L) {
+  const { x0, yTop, yBot, xEnd, rc } = L;
+  const up = (yBot - yTop) - rc, arc = Math.PI / 2 * rc, along = (xEnd - x0) - rc, total = up + arc + along;
+  return u => {
+    let d = u * total;
+    if (d <= up) return { x: x0, y: yBot - d, nx: -1, ny: 0 };
+    d -= up;
+    if (d <= arc) {
+      const a = Math.PI - d / rc;                       // 180 deg (left) round to 90 deg (up)
+      const nx = Math.cos(a), ny = -Math.sin(a);
+      return { x: x0 + rc + rc * nx, y: yTop + rc + rc * ny, nx, ny };
+    }
+    d -= arc;
+    return { x: x0 + rc + d, y: yTop, nx: 0, ny: -1 };
+  };
+}
 function drawTach(rpm, redline, kmh, gear) {
   const c = tachCanvas, dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
   if (!W) return;
@@ -571,34 +601,39 @@ function drawTach(rpm, redline, kmh, gear) {
   const g = c.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const N = Math.ceil(redline / 1000), segs = N * 2, red = redline - 1000;
-  const pt = u => [W * (0.04 + 0.92 * u), H * (0.5 - 0.3 * Math.pow(u, 1.15))];   // the rising bar
+  const L = tachLayout(g, W, H), P = tachPath(L);
   const colour = r => r >= red ? '#ff2d2d' : r < redline * 0.38 ? '#18d6ff' : r < redline * 0.55 ? '#ffc531' : '#ff8a1f';
-  g.font = `italic 800 ${Math.round(H * 0.14)}px ${TACH_FONT}`; g.textAlign = 'center';
+  const thick = u => H * (0.06 + 0.04 * u);
+  g.font = `italic 800 ${Math.round(H * 0.11)}px ${TACH_FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
   for (let i = 0; i < segs; i++) {
     const r0 = i * 500, u0 = i / segs, u1 = (i + 0.8) / segs;
-    const [x0, y0] = pt(u0), [x1, y1] = pt(u1), th = H * (0.11 + 0.07 * u0), sk = th * 0.45;
+    const inner = [], outer = [];
+    for (let k = 0; k <= 4; k++) {
+      const u = u0 + (u1 - u0) * k / 4, p = P(u), th = thick(u);
+      inner.push([p.x, p.y]); outer.push([p.x + p.nx * th, p.y + p.ny * th]);
+    }
     const lit = rpm > r0 + 60;
-    g.fillStyle = lit ? colour(r0) : '#ffffff17';
+    g.fillStyle = lit ? colour(r0) : '#ffffff1f';
     g.shadowColor = lit ? colour(r0) : 'transparent'; g.shadowBlur = lit ? 8 : 0;
-    g.beginPath(); g.moveTo(x0 + sk, y0 - th); g.lineTo(x1 + sk, y1 - th); g.lineTo(x1, y1); g.lineTo(x0, y0); g.closePath(); g.fill();
-    if (i % 2 === 0 && i > 0) {
+    g.beginPath(); g.moveTo(...inner[0]);
+    for (const q of inner.slice(1)) g.lineTo(...q);
+    for (const q of outer.reverse()) g.lineTo(...q);
+    g.closePath(); g.fill();
+    if (i % 2 === 0 && i > 0) {                       // 1, 2, 3 ... thousand rpm, just outside the bar
+      const p = P(u0), off = thick(u0) + H * 0.08;
       g.shadowBlur = 0; g.fillStyle = r0 >= red ? '#ff4040' : '#d8dce4';
-      g.fillText(String(r0 / 1000), x0 + sk, y0 - th - 2);
+      g.fillText(String(r0 / 1000), p.x + p.nx * off, p.y + p.ny * off);
     }
   }
-  g.shadowBlur = 0;
-  // bottom row, right-aligned: speed, km/h, then the gear beside it
-  const gs = H * 0.4, gx = W - gs - W * 0.03, gy = H - gs - H * 0.07;
-  const speedRight = gx - W * 0.04;
-  g.textAlign = 'right'; g.fillStyle = '#e6fbff'; g.shadowColor = '#5fe3ff'; g.shadowBlur = 10;
-  g.font = `italic 800 ${Math.round(H * 0.46)}px ${TACH_FONT}`;
-  const unitW = (g.font = `italic 800 ${Math.round(H * 0.15)}px ${TACH_FONT}`, g.measureText('km/h').width);
-  g.font = `italic 800 ${Math.round(H * 0.46)}px ${TACH_FONT}`;
-  g.fillText(String(Math.round(kmh)), speedRight - unitW - 4, H * 0.93);
-  g.shadowBlur = 0; g.fillStyle = '#9fdcff';
-  g.font = `italic 800 ${Math.round(H * 0.15)}px ${TACH_FONT}`;
-  g.fillText('km/h', speedRight, H * 0.91);
+  g.shadowBlur = 0; g.textBaseline = 'alphabetic';
   const hot = rpm >= red;
+  g.font = `italic 800 ${L.us}px ${TACH_FONT}`; g.textAlign = 'right'; g.fillStyle = '#9fdcff';
+  g.fillText('km/h', L.speedRight, L.base - 1);
+  g.fillStyle = '#e6fbff'; g.shadowColor = '#5fe3ff'; g.shadowBlur = 10;
+  g.font = `italic 800 ${L.fs}px ${TACH_FONT}`;
+  g.fillText(String(Math.round(kmh)), L.speedRight - L.unitW - 4, L.base);
+  g.shadowBlur = 0;
+  const { gx, gy, gs } = L;
   g.strokeStyle = hot ? '#ff4040' : '#ffffff80'; g.lineWidth = 1.5;
   g.beginPath(); g.moveTo(gx + gs * 0.18, gy); g.lineTo(gx + gs, gy); g.lineTo(gx + gs * 0.82, gy + gs); g.lineTo(gx, gy + gs); g.closePath(); g.stroke();
   g.fillStyle = hot ? '#ff4040' : '#ffffff'; g.textAlign = 'center';

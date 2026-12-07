@@ -13,8 +13,8 @@ class Layer:
 	var rpm: float
 	var on_set: bool
 
-var _on: Array[Layer] = []
-var _off: Array[Layer] = []
+var _set: Array[Layer] = []           ## idle upwards; each loop plays once
+var _off_gain := 0.5
 var _idle_rpm := 850.0
 var _load := 0.0
 var _running := false
@@ -71,13 +71,13 @@ func setup() -> void:
 			add_child(_bov)
 	var idle: Dictionary = info.get("idle", {})
 	_idle_rpm = float(idle.get("rpm", 850))
-	for kind: String in ["on", "off"]:
-		var entries: Array = [idle]
-		entries.append_array(info.get(kind, []))
-		for e: Dictionary in entries:
-			var layer := _make(String(e.get("file", "")), float(e.get("rpm", 1000)), kind == "on")
-			if layer:
-				(_on if kind == "on" else _off).append(layer)
+	_off_gain = float(info.get("off_gain", 0.5))
+	var entries: Array = [idle]
+	entries.append_array(info.get("on", []))
+	for e: Dictionary in entries:
+		var layer := _make(String(e.get("file", "")), float(e.get("rpm", 1000)), true)
+		if layer:
+			_set.append(layer)
 
 
 func _make(file: String, rpm: float, on_set: bool) -> Layer:
@@ -121,7 +121,7 @@ func _weights(set: Array[Layer], r: float) -> PackedFloat32Array:
 
 
 func update(dt: float, car: DriftCar) -> void:
-	if _on.is_empty():
+	if _set.is_empty():
 		return
 	var sr := _idle_rpm + (car.rpm - car.idle_rpm) / maxf(1.0, car.redline - car.idle_rpm) * (car.sound_top - _idle_rpm)
 	_load = lerpf(_load, car.throttle, 1.0 - exp(-12.0 * dt))
@@ -130,13 +130,11 @@ func update(dt: float, car: DriftCar) -> void:
 	if _shelf:
 		var x := clampf((car.rpm - car.idle_rpm) / maxf(1.0, car.redline - car.idle_rpm), 0.0, 1.0)
 		_shelf.gain = db_to_linear(-9.0 + 9.0 * pow(x, 1.4) * (0.7 + 0.3 * _load))
-	for pair in [[_on, sqrt(_load)], [_off, sqrt(1.0 - _load)]]:
-		var set: Array[Layer] = pair[0]
-		var g_set: float = pair[1]
-		var w := _weights(set, sr)
-		for i in set.size():
-			set[i].player.volume_db = linear_to_db(maxf(w[i] * g_set * master, 0.0001))
-			set[i].player.pitch_scale = clampf(sr / set[i].rpm, 0.1, 8.0)
+	var gain := _load + _off_gain * (1.0 - _load)   # off the throttle: same loops, quieter and darker
+	var w := _weights(_set, sr)
+	for i in _set.size():
+		_set[i].player.volume_db = linear_to_db(maxf(w[i] * gain * master, 0.0001))
+		_set[i].player.pitch_scale = clampf(sr / _set[i].rpm, 0.1, 8.0)
 
 
 ## Boost builds with throttle at higher revs (spooling ~1 s) and drops fast when you lift: then "pssh".
@@ -167,7 +165,6 @@ func stop() -> void:
 	if _bov:
 		_bov.queue_free()
 		_bov = null
-	for l in _on + _off:
+	for l in _set:
 		l.player.queue_free()
-	_on.clear()
-	_off.clear()
+	_set.clear()

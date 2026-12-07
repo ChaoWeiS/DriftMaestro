@@ -730,9 +730,9 @@ func _build_controls() -> void:
 	# single player on the TV: rev counter and engine sound (a phone driver gets them on the phone)
 	_tach = Tachometer.new()
 	_tach.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)   # tucked into the bottom-right corner
-	_tach.offset_left = -500
+	_tach.offset_left = -440
 	_tach.offset_right = -24
-	_tach.offset_top = -200
+	_tach.offset_top = -234
 	_tach.offset_bottom = -24
 	_tach.visible = false
 	hud.add_child(_tach)

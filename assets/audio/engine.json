@@ -7,60 +7,25 @@
  },
  "on": [
   {
-   "file": "rec_on_1150.wav",
-   "rpm": 1150
+   "file": "rec_main_1503.wav",
+   "rpm": 1503
   },
   {
-   "file": "rec_on_1400.wav",
-   "rpm": 1400
-  },
-  {
-   "file": "rec_on_1650.wav",
-   "rpm": 1650
-  },
-  {
-   "file": "rec_on_1900.wav",
-   "rpm": 1900
-  },
-  {
-   "file": "rec_on_2250.wav",
-   "rpm": 2250
-  },
-  {
-   "file": "rec_on_2700.wav",
-   "rpm": 2700
-  },
-  {
-   "file": "rec_on_3150.wav",
-   "rpm": 3150
-  },
-  {
-   "file": "rec_on_3600.wav",
-   "rpm": 3600
+   "file": "rec_main_3330.wav",
+   "rpm": 3330
   }
  ],
  "off": [
   {
-   "file": "rec_off_1100.wav",
-   "rpm": 1100
+   "file": "rec_main_1503.wav",
+   "rpm": 1503
   },
   {
-   "file": "rec_off_1550.wav",
-   "rpm": 1550
-  },
-  {
-   "file": "rec_off_2050.wav",
-   "rpm": 2050
-  },
-  {
-   "file": "rec_off_2700.wav",
-   "rpm": 2700
-  },
-  {
-   "file": "rec_off_3300.wav",
-   "rpm": 3300
+   "file": "rec_main_3330.wav",
+   "rpm": 3330
   }
  ],
+ "off_gain": 0.5,
  "turbo": {
   "whistle": "turbo_whistle.wav",
   "whistle_hz": 5000.0,
