@@ -107,7 +107,7 @@ func update(dt: float, car: DriftCar) -> void:
 	var master := 0.5 * (0.6 + 0.4 * car.rpm / maxf(1.0, car.redline))
 	if _lowpass:
 		var x := clampf((car.rpm - car.idle_rpm) / maxf(1.0, car.redline - car.idle_rpm), 0.0, 1.0)
-		_lowpass.cutoff_hz = 700.0 + 11000.0 * pow(x, 2.2) * (0.6 + 0.4 * _load)
+		_lowpass.cutoff_hz = 650.0 + 5400.0 * pow(x, 2.2) * (0.6 + 0.4 * _load)
 	for pair in [[_on, sqrt(_load)], [_off, sqrt(1.0 - _load)]]:
 		var set: Array[Layer] = pair[0]
 		var g_set: float = pair[1]

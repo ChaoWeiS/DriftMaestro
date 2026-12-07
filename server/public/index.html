@@ -515,7 +515,7 @@ const EngineSound = {
     const x = Math.max(0, Math.min(1, (rpm - S.idle) / Math.max(1, S.redline - S.idle)));
     this.tone.frequency.setTargetAtTime(EngineSound.cutoff(x, this.load), t, 0.05);
   },
-  cutoff(x, load) { return 700 + 11000 * Math.pow(x, 2.2) * (0.6 + 0.4 * load); },
+  cutoff(x, load) { return 650 + 5400 * Math.pow(x, 2.2) * (0.6 + 0.4 * load); },   // tops out ~6 kHz: rasp, no whistle
   stop() {
     this.token = null;
     if (this.tone) { try { this.tone.disconnect(); } catch (e) {} this.tone = null; }

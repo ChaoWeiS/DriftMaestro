@@ -43,6 +43,35 @@ def load():
     return np.frombuffer(raw, '<i2').astype(float) / 32768
 
 
+def dewhistle(y, above=1500.0, n=1024, hop=128, thresh=1.8, k=61, widen=3):
+    """Take out turbo whistle: narrow, steady tones well above the engine's noise.
+
+    Short-time spectrum; above `above` Hz, any bin standing more than `thresh` x
+    over the local spectral median (and its neighbours) is pulled down to that
+    median. Broad rasp and engine harmonics stay; whistle lines go.
+    """
+    win = np.hanning(n)
+    pad = np.concatenate([np.zeros(n), y, np.zeros(n)])
+    frames = (len(pad) - n) // hop
+    out = np.zeros(len(pad)); norm = np.zeros(len(pad))
+    freqs = np.fft.rfftfreq(n, 1 / R)
+    hi = freqs >= above
+    for i in range(frames):
+        seg = pad[i * hop:i * hop + n] * win
+        X = np.fft.rfft(seg)
+        mag = np.abs(X)
+        padm = np.pad(mag, k // 2, mode='edge')
+        med = np.median(np.lib.stride_tricks.sliding_window_view(padm, k), axis=1)
+        peak = (mag > med * thresh) & hi
+        for _ in range(widen):                  # a sweeping whistle smears over a few bins
+            peak = peak | np.roll(peak, 1) | np.roll(peak, -1)
+        g = np.where(peak, np.minimum(1.0, med / np.maximum(mag, 1e-12)), 1.0)
+        out[i * hop:i * hop + n] += np.fft.irfft(X * g, n) * win
+        norm[i * hop:i * hop + n] += win ** 2
+    out = out / np.maximum(norm, 1e-6)
+    return out[n:n + len(y)]
+
+
 def track(y):
     """Follow the main pitch line forwards and backwards from SEED."""
     N, H = 4096, 64
@@ -138,7 +167,8 @@ def best_span(spans, t, f0, hz):
 
 if __name__ == '__main__':
     y = load()
-    t, f0 = track(y)
+    t, f0 = track(y)                                # track first, on the untouched recording
+    y = dewhistle(dewhistle(y))                     # two passes: steady lines, then the fast turbo sweep
     peak = np.abs(y).max()
     info = {'rate': R, 'source': 'assets/audio/source/supercar_revs.mp3', 'idle': {'file': 'rec_idle.wav', 'rpm': IDLE_RPM},
             'on': [], 'off': []}
