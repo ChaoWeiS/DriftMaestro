@@ -6,6 +6,10 @@
 <meta name="theme-color" content="#0f1115">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DriftMaestro">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/wheel.png">
 <title>DriftMaestro – Controller</title>
 <style>
   :root { --paint: #ffc21a; --bg: #0f1115; --panel: #181b22; --text: #e9ebf0; --dim: #8b91a0; }
@@ -128,6 +132,13 @@
   #calibWheel { width: 96px; height: 96px; filter: drop-shadow(0 4px 8px #000); }
   #calibHint { min-height: 1.2em; color: #ffb4a8; font-size: 14px; }
   #calib .row { display: flex; gap: 10px; }
+  #calibDots { display: flex; gap: 8px; }
+  #calibDots i { width: 10px; height: 10px; border-radius: 50%; background: #3a3f4b; }
+  #calibDots i.on { background: var(--paint); }
+  #calibDots i.done { background: #6fcf7f; }
+  #calibTip { font-size: 13px; color: var(--dim); max-width: 480px; }
+  /* the browser shows the page upright (e.g. iPhones, which can't lock landscape): we turn the dashboard ourselves */
+  body.rot #dash { inset: auto; top: 50%; left: 50%; transform-origin: 50% 50%; }
   #calib button { padding: 12px 26px; border-radius: 12px; border: 0; font: inherit; font-size: 18px; background: var(--paint); color: #111; }
   #calib #calibSkip { background: #2a2e37; color: var(--text); }
 
@@ -214,11 +225,13 @@
   </div>
   <!-- Tilt calibration: level, full left, full right -->
   <div id="calib" class="hidden">
-    <h2>Set up tilt steering</h2>
+    <div id="calibDots"><i></i><i></i><i></i><i></i></div>
+    <h2 id="calibTitle">Set up tilt steering</h2>
     <p id="calibStep"></p>
     <img id="calibWheel" src="wheel.png" alt="" draggable="false">
     <div id="calibHint"></div>
     <div class="row"><button id="calibNext">Set</button><button id="calibSkip">Skip</button></div>
+    <div id="calibTip"></div>
   </div>
   <!-- Tilt mode (landscape): brake + handbrake under the left thumb, gas under the right -->
   <div id="tiltControls">
@@ -282,6 +295,8 @@ $('go').onclick = () => {
 $('code').addEventListener('keydown', e => { if (e.key === 'Enter') $('name').focus(); });
 $('name').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
 
+const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
+const canFullscreen = () => !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
 function goFullscreen() {
   const el = document.documentElement;
   try { (el.requestFullscreen || el.webkitRequestFullscreen).call(el).then(() => {
@@ -315,6 +330,7 @@ const menu = $('menu');
 const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
 function openMenu() {
   $('mFull').textContent = isFull() ? 'Exit full screen' : 'Full screen';
+  $('mFull').style.display = standalone ? 'none' : '';
   $('mMode').textContent = mode === 'tilt' ? 'Switch to Wheel' : 'Switch to Tilt';
   menu.classList.remove('hidden');
 }
@@ -324,7 +340,11 @@ $('mClose').onclick = closeMenu;
 $('mFull').onclick = () => {
   closeMenu();
   if (isFull()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} }
-  else goFullscreen();
+  else if (!canFullscreen()) {
+    showStatus('<div style="max-width:420px;padding:20px">Your phone\'s browser can\'t go full screen here.<br><br>' +
+      'Tap <b>Share</b> → <b>Add to Home Screen</b>, then open DriftMaestro from your home screen: it runs full screen.' +
+      '<br><br><button class="main" onclick="showStatus(\'\')">OK</button></div>');
+  } else goFullscreen();
 };
 $('mMode').onclick = () => { closeMenu(); switchMode(); };
 $('mCal').onclick = () => { closeMenu(); openCalib(); };
@@ -340,7 +360,7 @@ function leaveGame() {
   $('dash').classList.add('hidden'); $('join').classList.remove('hidden');
   document.body.classList.remove('tilt');
   $('err').textContent = '';
-  cars.clear(); arena = null; skids.length = 0; skidNow.clear();
+  cars.clear(); arena = null; skids.length = 0; skidNow.clear(); puffs.length = 0;
   if (isFull()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} }
   try { screen.orientation.unlock(); } catch (e) {}
 }
@@ -369,9 +389,11 @@ let tiltDeg = 0, tiltRaw = 0, tiltSeen = false, tiltListening = false;
 // calibration (raw sensor degrees): level, full-left and full-right positions.
 // It also works out which way round this phone reports tilt.
 let cal = null;
-try { cal = JSON.parse(localStorage.getItem('dm_tiltcal') || 'null'); } catch (e) {}
-const DEFAULT_CAL = { c: 0, l: -TILT_LOCK_DEG, r: TILT_LOCK_DEG };   // raw + = turned clockwise on most phones
-const calOf = () => cal || DEFAULT_CAL;
+try { cal = JSON.parse(localStorage.getItem('dm_tiltcal2') || 'null'); } catch (e) {}
+// Readings are measured against the phone itself, not the screen, so it doesn't matter if the
+// browser flips the page between portrait and landscape. Sideways = about -90 or +90 degrees.
+let tiltSide = -1;                                   // which way round the phone is held sideways
+const calOf = () => cal || { c: tiltSide * 90, l: tiltSide * 90 - TILT_LOCK_DEG, r: tiltSide * 90 + TILT_LOCK_DEG };
 // steering from a raw reading: + = left, -1..1, with a small dead zone round level
 function tiltToSteer(raw) {
   const { c, l, r } = calOf(), d = raw - c;
@@ -384,35 +406,49 @@ function tiltToSteer(raw) {
 const tiltClockwise = raw => { const { c, r } = calOf(); return (raw - c) * Math.sign(r - c || -1); };
 
 let calibStep = -1, calibVals = [];
-const CALIB_TEXT = [
-  'Hold the phone sideways like a steering wheel, <b>level</b>, the way you will play. Tap Set.',
-  'Now turn it all the way <b>left</b>, as far as you would steer. Tap Set.',
-  'Now all the way <b>right</b>. Tap Set.',
+// steps 0-2 record level / full left / full right; step 3 lets you try it before driving
+const CALIB = [
+  ['Hold it level', 'Hold the phone sideways like a steering wheel, <b>level</b>, the way you will play.', 'Set level'],
+  ['Turn left', 'Turn it all the way <b>left</b>, as far as you would steer.', 'Set left'],
+  ['Turn right', 'Now all the way <b>right</b>.', 'Set right'],
+  ['All set!', 'Try steering: the wheel should follow you. Happy with it?', 'Done, let\'s drive'],
 ];
+function showCalibStep() {
+  const [title, text, btn] = CALIB[calibStep];
+  $('calibTitle').textContent = title;
+  $('calibStep').innerHTML = text;
+  $('calibNext').textContent = btn;
+  $('calibSkip').textContent = calibStep === 3 ? 'Redo' : 'Skip';
+  [...$('calibDots').children].forEach((d, i) => { d.className = i < calibStep ? 'done' : i === calibStep ? 'on' : ''; });
+  $('calibTip').textContent = calibStep === 0 && isIOS && !standalone
+    ? 'iPhone tip: turn on Portrait Orientation Lock (Control Centre) so the screen doesn\'t flip while you steer.' : '';
+}
 function openCalib() {
   calibStep = 0; calibVals = [];
-  $('calibStep').innerHTML = CALIB_TEXT[0]; $('calibHint').textContent = '';
+  $('calibHint').textContent = '';
+  showCalibStep();
   $('calib').classList.remove('hidden');
 }
 function closeCalib() { calibStep = -1; $('calib').classList.add('hidden'); }
-$('calibSkip').onclick = closeCalib;
+$('calibSkip').onclick = () => {
+  if (calibStep === 3) { openCalib(); return; }          // Redo
+  closeCalib();
+};
 $('calibNext').onclick = () => {
+  if (calibStep === 3) { closeCalib(); return; }         // Done
   if (!tiltSeen) { $('calibHint').textContent = 'No tilt readings yet: is this the online (https) game?'; return; }
   calibVals.push(tiltRaw);
-  if (calibStep < 2) {
-    calibStep++;
-    $('calibStep').innerHTML = CALIB_TEXT[calibStep]; $('calibHint').textContent = '';
-    return;
-  }
-  const [c, l, r] = calibVals;
-  if (Math.abs(l - c) < 10 || Math.abs(r - c) < 10 || (l - c) * (r - c) >= 0) {
+  $('calibHint').textContent = '';
+  if (calibStep < 2) { calibStep++; showCalibStep(); return; }
+  const [c, l, rr] = calibVals;
+  if (Math.abs(l - c) < 10 || Math.abs(rr - c) < 10 || (l - c) * (rr - c) >= 0) {
     $('calibHint').textContent = 'Turn a bit further each way. Let\'s try again.';
-    calibStep = 0; calibVals = []; $('calibStep').innerHTML = CALIB_TEXT[0];
+    calibStep = 0; calibVals = []; showCalibStep();
     return;
   }
-  cal = { c, l, r };
-  localStorage.setItem('dm_tiltcal', JSON.stringify(cal));
-  closeCalib();
+  cal = { c, l, r: rr };
+  localStorage.setItem('dm_tiltcal2', JSON.stringify(cal));
+  calibStep = 3; showCalibStep();
 };
 
 function startTilt() {
@@ -450,12 +486,10 @@ function onMotion(e) {
   if (!g || g.x == null || g.y == null) return;
   let ux = g.x, uy = g.y;                      // points "up" on Android; iPhones report it the other way round
   if (isIOS) { ux = -ux; uy = -uy; }
-  const deg = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
-  const a = deg * Math.PI / 180;
-  const sx = ux * Math.cos(a) - uy * Math.sin(a);   // "up" in screen coordinates
-  const sy = ux * Math.sin(a) + uy * Math.cos(a);
-  if (Math.hypot(sx, sy) < 3) return;          // phone lying flat: no reliable reading
-  tiltRaw = Math.atan2(-sx, sy) * 180 / Math.PI;
+  if (Math.hypot(ux, uy) < 3) return;          // phone lying flat: no reliable reading
+  // angle of the phone in its own frame: 0 = upright portrait, -90 = top to the left, +90 = top to the right
+  tiltRaw = Math.atan2(-ux, uy) * 180 / Math.PI;
+  if (Math.abs(tiltRaw) > 30 && Math.abs(tiltRaw) < 150) tiltSide = Math.sign(tiltRaw);
   tiltSeen = true;
 }
 
@@ -508,7 +542,7 @@ function startPractice(data) {
   practice = new PracticeRace(data, practiceLaps);
   practiceShownEnd = false;
   myId = 'me';
-  cars.clear(); skids.length = 0; skidNow.clear();
+  cars.clear(); skids.length = 0; skidNow.clear(); puffs.length = 0;
   setPaint('#ffc21a');
   setTrack(practice.mapMsg());
   $('practice').classList.add('hidden'); $('join').classList.add('hidden'); $('dash').classList.remove('hidden');
@@ -535,7 +569,7 @@ function practiceFrame(dt) {
 $('status').addEventListener('click', e => {
   const act = e.target.dataset && e.target.dataset.act;
   if (!act || !practice) return;
-  if (act === 'again') { practice.reset(); practiceShownEnd = false; skids.length = 0; skidNow.clear(); showStatus(''); }
+  if (act === 'again') { practice.reset(); practiceShownEnd = false; skids.length = 0; skidNow.clear(); puffs.length = 0; showStatus(''); }
   else if (act === 'tracks') { leaveGame(); $('join').classList.add('hidden'); $('practice').classList.remove('hidden'); drawTrackList(); }
   else if (act === 'leave') leaveGame();
 });
@@ -563,7 +597,7 @@ function connect() {
         break;
       case 'map':
         setTrack(m);
-        skids.length = 0; skidNow.clear();
+        skids.length = 0; skidNow.clear(); puffs.length = 0;
         break;
       case 'w':
         onWorld(m.c || []);
@@ -659,7 +693,10 @@ function pedal(el, key) {
   let ptr = null;
   const depth = e => {
     const r = el.getBoundingClientRect();
-    return clamp((e.clientY - r.top - r.height * 0.08) / (r.height * 0.84), 0.05, 1);
+    const f = dashRot === 90 ? (r.right - e.clientX) / r.width        // turned: "down the pedal" runs sideways
+      : dashRot === -90 ? (e.clientX - r.left) / r.width
+      : (e.clientY - r.top) / r.height;
+    return clamp((f - 0.08) / 0.84, 0.05, 1);
   };
   el.addEventListener('pointerdown', e => {
     if (ptr !== null) return;
@@ -780,8 +817,24 @@ function onWorld(list) {
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 function resizeView() {
-  const r = view.getBoundingClientRect();
-  view.width = r.width * devicePixelRatio; view.height = r.height * devicePixelRatio;
+  // client sizes ignore our CSS turn, so this is the dashboard's own width and height
+  view.width = view.clientWidth * devicePixelRatio; view.height = view.clientHeight * devicePixelRatio;
+}
+// Tilt mode wants landscape. If the browser shows the page upright anyway (iPhones can't lock it),
+// turn the dashboard a quarter turn ourselves, towards whichever side the phone's top points.
+let dashRot = 0;
+function layoutRotation() {
+  const want = mode === 'tilt' && !$('dash').classList.contains('hidden') && innerHeight > innerWidth
+    ? (tiltSide < 0 ? 90 : -90) : 0;
+  if (want === dashRot && (!want || $('dash').style.width === innerHeight + 'px')) return;
+  dashRot = want;
+  const d = $('dash');
+  document.body.classList.toggle('rot', !!want);
+  if (want) {
+    d.style.width = innerHeight + 'px'; d.style.height = innerWidth + 'px';
+    d.style.transform = `translate(-50%, -50%) rotate(${want}deg)`;
+  } else { d.style.width = d.style.height = d.style.transform = ''; }
+  requestAnimationFrame(resizeView);
 }
 addEventListener('resize', resizeView);
 
@@ -795,7 +848,7 @@ function frame(now) {
     input.k = calibStep < 0 ? 1 : 0;
     shownSteer = calibStep < 0 ? tiltToSteer(tiltDeg) : 0;          // + = left
     $('tiltWheel').style.transform = `rotate(${-shownSteer * 120}deg)`;
-    if (calibStep >= 0) $('calibWheel').style.transform = `rotate(${calibStep === 0 ? 0 : tiltDeg - (calibVals[0] || 0)}deg)`;
+    if (calibStep >= 0) $('calibWheel').style.transform = `rotate(${calibStep === 3 ? -tiltToSteer(tiltDeg) * 120 : calibStep === 0 ? 0 : tiltDeg - (calibVals[0] || 0)}deg)`;
   } else {
     // the on-screen wheel: under your thumb while touching, otherwise it follows the car's wheel back to centre
     if (!input.k) wheelDeg += (-carSteer * WHEEL_LOCK_DEG - wheelDeg) * (1 - Math.exp(-14 * dt));
@@ -803,6 +856,7 @@ function frame(now) {
     wheelEl.style.transform = `translate(-50%, -50%) rotate(${wheelDeg}deg)`;
   }
   drawPedals();
+  layoutRotation();
 
   if (practice) practiceFrame(dt);
   if (!$('dash').classList.contains('hidden')) drawView(now, dt);
@@ -843,6 +897,7 @@ function drawView(now, dt) {
   drawArena();
   laySkids();
   drawSkids();
+  drawSmoke(dt);
   const sorted = [...cars.entries()].sort((a, b) => (a[0] === myId) - (b[0] === myId));   // you on top
   for (const [id, o] of sorted) drawCar(o, id === myId);
 }
@@ -991,6 +1046,36 @@ function drawSkids() {
     for (let i = 2; i < l.length; i += 2) ctx.lineTo(l[i], l[i + 1]);
   }
   ctx.stroke();
+}
+
+// tyre smoke: puffs from the rear wheels of any car that is sliding; they drift, grow and fade
+const puffs = [];
+const MAX_PUFFS = 240;
+function drawSmoke(dt) {
+  for (const [id, o] of cars) {
+    if (!o.sliding) continue;
+    const speed = Math.hypot(o.vx, o.vy);
+    const c = Math.cos(o.dr), s = Math.sin(o.dr);
+    for (const [lx, ly] of REAR) {
+      if (Math.random() > Math.min(1, dt * (18 + speed * 1.2))) continue;     // more smoke the faster you slide
+      puffs.push({
+        x: o.dx + lx * c - ly * s, y: o.dy + lx * s + ly * c,
+        vx: o.vx * 0.25 + (Math.random() - 0.5) * 2, vy: o.vy * 0.25 + (Math.random() - 0.5) * 2,
+        age: 0, life: 0.9 + Math.random() * 0.7, r0: 0.35 + Math.random() * 0.3,
+      });
+      if (puffs.length > MAX_PUFFS) puffs.shift();
+    }
+  }
+  for (let i = puffs.length - 1; i >= 0; i--) {
+    const p = puffs[i];
+    p.age += dt;
+    if (p.age >= p.life) { puffs.splice(i, 1); continue; }
+    const drag = Math.exp(-2.5 * dt);
+    p.vx *= drag; p.vy *= drag; p.x += p.vx * dt; p.y += p.vy * dt;
+    const t = p.age / p.life, rad = p.r0 + 2.2 * Math.sqrt(t);
+    ctx.fillStyle = `rgba(232,232,236,${(0.32 * (1 - t) * Math.min(1, t * 6)).toFixed(3)})`;
+    ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, Math.PI * 2); ctx.fill();
+  }
 }
 
 function drawCar(o, isMe) {

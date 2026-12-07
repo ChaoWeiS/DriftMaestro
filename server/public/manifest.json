@@ -1,0 +1,18 @@
+{
+ "name": "DriftMaestro",
+ "short_name": "DriftMaestro",
+ "start_url": "/",
+ "scope": "/",
+ "display": "fullscreen",
+ "orientation": "any",
+ "background_color": "#0f1115",
+ "theme_color": "#0f1115",
+ "icons": [
+  {
+   "src": "/wheel.png",
+   "sizes": "640x640",
+   "type": "image/png",
+   "purpose": "any"
+  }
+ ]
+}
