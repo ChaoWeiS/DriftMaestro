@@ -179,6 +179,26 @@
    "id": "gt",
    "name": "GT",
    "blurb": "Low, wide sports coupe."
+  },
+  {
+   "id": "ae86",
+   "name": "AE86",
+   "blurb": "Light 80s hatchback coupe. 4.18 m."
+  },
+  {
+   "id": "civic",
+   "name": "Civic",
+   "blurb": "Short, boxy 90s hot hatch. 4.07 m."
+  },
+  {
+   "id": "nsx",
+   "name": "NSX",
+   "blurb": "Mid-engine 90s supercar. 4.41 m."
+  },
+  {
+   "id": "r34",
+   "name": "Skyline R34",
+   "blurb": "Big, wide 90s GT with a wing. 4.60 m."
   }
  ]
 }

@@ -1,6 +1,7 @@
 """Make the paint mask and drop shadow for a rendered body sprite.
 
-Usage: python make_masks.py sprite_dir [--hue 30-60]
+Usage: python make_masks.py sprite_dir [--hue 30-60 | --hue 345-15 | --hue white] [--sat 0.35] [--no-windscreen]
+(a range that wraps past 360 works for reds; "white" picks bright unsaturated paint)
 
 Reads body.png, writes:
   paint_mask.png  white where the body paint is (found by hue), used by the
@@ -14,9 +15,15 @@ from PIL import Image, ImageFilter
 
 d = sys.argv[1]
 hue = (30, 60)
+white = False
+min_sat = float(sys.argv[sys.argv.index('--sat') + 1]) if '--sat' in sys.argv else 0.35   # pale paint: lower
 if '--hue' in sys.argv:
-    a, b = sys.argv[sys.argv.index('--hue') + 1].split('-')
-    hue = (float(a), float(b))
+    spec = sys.argv[sys.argv.index('--hue') + 1]
+    if spec == 'white':
+        white = True
+    else:
+        a, b = spec.split('-')
+        hue = (float(a), float(b))
 
 img = np.asarray(Image.open(os.path.join(d, 'body.png')).convert('RGBA')).astype(np.float32) / 255
 rgb, alpha = img[..., :3], img[..., 3]
@@ -27,8 +34,19 @@ r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
 delta = np.maximum(mx - mn, 1e-6)
 h = np.where(mx == r, ((g - b) / delta) % 6, np.where(mx == g, (b - r) / delta + 2, (r - g) / delta + 4)) * 60
 
-in_hue = np.clip(1 - np.maximum(hue[0] - h, h - hue[1]) / 8, 0, 1)   # soft edges on the hue range
-mask = in_hue * np.clip((sat - 0.35) / 0.2, 0, 1) * np.clip((mx - 0.15) / 0.15, 0, 1) * alpha
+if white:
+    mask = np.clip((0.18 - sat) / 0.08, 0, 1) * np.clip((mx - 0.45) / 0.15, 0, 1) * alpha
+else:
+    lo, hi = hue
+    if lo > hi:                                   # wraps through 0 (reds)
+        h = np.where(h < hi + 30, h + 360, h); hi += 360
+    in_hue = np.clip(1 - np.maximum(lo - h, h - hi) / 8, 0, 1)   # soft edges on the hue range
+    mask = in_hue * np.clip((sat - min_sat) / 0.2, 0, 1) * np.clip((mx - 0.15) / 0.15, 0, 1) * alpha
+if '--no-windscreen' in sys.argv and os.path.exists(os.path.join(d, 'normal.png')):
+    # leave out steeply forward-sloping surface (the windscreen) when glass and paint look alike;
+    # works on a normal map that has had its blue flipped or not (only x is used)
+    nx = np.asarray(Image.open(os.path.join(d, 'normal.png')).convert('RGB')).astype(np.float32)[..., 0] / 127.5 - 1
+    mask = mask * np.clip((0.55 - nx) / 0.12, 0, 1)
 mask_img = Image.fromarray((mask * 255).astype(np.uint8)).filter(ImageFilter.MedianFilter(3))
 mask_img.save(os.path.join(d, 'paint_mask.png'))
 

@@ -247,6 +247,12 @@ Bodies are separate from handling: any body can be a Street, Drifter or Racer. E
     tools/add_car.sh model.glb <id> "<Name>" [paint-hue-range] ["<blurb>"]
 
 The model needs metres, the front facing Blender -Y, up +Z, and wheel objects named Wheel_FL/FR/RL/RR.
+One-piece models (e.g. from an AI model generator) are converted first: `tools/prep_model.py out.glb
+--front -x --length 4.405 --wheel-radius 0.305 in.glb` turns the nose to -Y, scales the car to its
+real length and cuts the four wheels out. A model too big to import (millions of faces) is split
+with `tools/split_glb.py` first; reduce each part with a planar decimate that keeps texture seams
+(collapsing edges smears AI textures into speckle). `make_masks.py` takes `--hue 345-15` for reds,
+`--hue white`, `--sat` for pale paint and `--no-windscreen` when glass and paint look alike.
 The script renders the body, wheel, paint mask, shadow and a normal map. The TV lights each car from a
 fixed sun with the normal map (highlights stay put as the car turns), and leans the body in corners,
 dives it under braking and squats it on power; the phone uses the same lighting. With two or more

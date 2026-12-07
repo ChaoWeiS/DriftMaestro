@@ -90,6 +90,13 @@ func _ready() -> void:
 				_start_multi(track_files[0], 2, true)
 				add_player("kb1", "Test car")
 				start_race()
+			"--autostart=bodies":     # every car body on the grid at once
+				_start_multi(track_files[0], 2, true)
+				var bodies: Array = DriftCar.cars_data().get("bodies", [])
+				for i in bodies.size():
+					var b: Dictionary = bodies[i]
+					add_player("b%d" % i, String(b.name)).apply_tune("street", {"body": String(b.id)})
+				start_race()
 			"--autostart=editor":
 				menu.open_editor.emit()
 			"--autostart=setup":      # the track carousel on the setup page
