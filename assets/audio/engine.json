@@ -1,9 +1,9 @@
 {
  "rate": 32000,
- "source": "assets/audio/source/supercar_revs.mp3",
+ "source": "assets/audio/source/dyno_turbo.mp3",
  "idle": {
   "file": "rec_idle.wav",
-  "rpm": 945.0
+  "rpm": 1015.6
  },
  "on": [
   {

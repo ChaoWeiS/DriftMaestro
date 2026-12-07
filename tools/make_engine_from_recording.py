@@ -28,13 +28,12 @@ RPM_PER_HZ = 9.0
 RISES = [(2.4, 4.1), (5.0, 7.2), (8.0, 10.7), (11.4, 25.5)]   # 1st, 2nd, 3rd gear, then top gear + turbo
 FALLS = [(25.65, 29.0)]                                      # lift off back to idle
 SEED = (12.0, 140, 220)  # where to start tracking: time, and the band the main line is in there
-IDLE = (0.6, 2.2)
-IDLE_RPM = 945.0         # 105 Hz x 9
+IDLE = (0.45, 2.5)       # idle at the start: pitch held steady like the other loops
 ON_RPMS = [1150, 1400, 1650, 1900, 2250, 2700, 3150, 3600]
 SMOOTH_BELOW = 0         # on throttle below this, use the off-throttle loops instead (0 = off)
 OFF_RPMS = [1100, 1550, 2050, 2700, 3300]
-LOOP_SEC = 0.7           # wanted length of each steady-pitch loop
-XFADE = 0.07             # crossfade where the loop joins (longer = smoother, no flutter)
+LOOP_SEC = 1.5           # wanted length of each steady-pitch loop (longer = less noticeable repeat)
+XFADE = 0.12             # crossfade where the loop joins
 
 
 def load():
@@ -106,32 +105,43 @@ def steady_loop(y, t, f0, span, target_hz):
     ph = np.concatenate([[0], np.cumsum((fs[1:] + fs[:-1]) / 2 * np.diff(ts))])
     j = int(np.argmin(np.abs(fs - target_hz)))          # where the sweep passes the target
     avail = ph[-1] - ph[0]                              # cycles the stretch holds
-    cycles = int(min(target_hz * LOOP_SEC, avail - target_hz * XFADE * 1.3))
-    need = cycles + target_hz * XFADE * 1.2
+    cycles = int(min(target_hz * LOOP_SEC, avail - target_hz * XFADE * 1.6))
+    need = cycles + target_hz * XFADE * 1.5
     c0 = ph[j] - need / 2
     c0 = max(ph[0], min(c0, ph[-1] - need))
     n_out = int(round(need / target_hz * R))
     c = c0 + np.arange(n_out) * target_hz / R           # steady cycles we want
     src_t = np.interp(c, ph, ts)                        # when the source reached those cycles
-    out = np.interp(src_t * R, np.arange(len(y)), y)
-    # cut `cycles` cycles and fold the extra tail over the start
-    L = int(round(cycles / target_hz * R))
-    X = min(len(out) - L, int(XFADE * R))
-    loop = out[:L].copy()
-    fade = np.sin(np.linspace(0, np.pi / 2, X)) ** 2
-    loop[:X] = out[L:L + X] * (1 - fade) + loop[:X] * fade
+    out = flatten(np.interp(src_t * R, np.arange(len(y)), y))
+    loop = seam(out, cycles, target_hz)
     span_hz = (fs.min(), fs.max())
     return loop, span_hz
 
 
-def plain_loop(y, span):
-    a, b = int(span[0] * R), int(span[1] * R)
-    seg = y[a:b]
-    X = int(0.08 * R)
-    L = len(seg) - X
-    loop = seg[:L].copy()
+def flatten(x, win_sec=0.15):
+    """Even out the loudness over the stretch, so no swell repeats every time the loop comes round."""
+    n = max(1, int(win_sec * R))
+    env = np.sqrt(np.convolve(x * x, np.ones(n) / n, 'same') + 1e-9)
+    env = np.maximum(env, env.mean() * 0.3)
+    return x / env * env.mean()
+
+
+def seam(out, cycles, hz):
+    """Cut a whole number of cycles where the end matches the start best, and crossfade the join."""
+    X = int(XFADE * R)
+    best, best_c = None, -2
+    for c in range(max(4, cycles - int(hz * 0.25)), cycles + 1):
+        L = int(round(c / hz * R))
+        if L + X > len(out):
+            continue
+        a, b = out[L:L + X], out[:X]
+        corr = float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-12))
+        if corr > best_c:
+            best, best_c = L, corr
+    L = best
+    loop = out[:L].copy()
     fade = np.sin(np.linspace(0, np.pi / 2, X)) ** 2
-    loop[:X] = seg[L:] * (1 - fade) + loop[:X] * fade
+    loop[:X] = out[L:L + X] * (1 - fade) + loop[:X] * fade
     return loop
 
 
@@ -217,9 +227,14 @@ if __name__ == '__main__':
     t, f0 = track(y)                                # track first, on the untouched recording
     y = dewhistle(dewhistle(y))                     # two passes: steady lines, then the fast turbo sweep
     peak = np.abs(y).max()
-    info = {'rate': R, 'source': 'assets/audio/source/supercar_revs.mp3', 'idle': {'file': 'rec_idle.wav', 'rpm': IDLE_RPM},
+    info = {'rate': R, 'source': 'assets/audio/source/dyno_turbo.mp3', 'idle': {'file': 'rec_idle.wav', 'rpm': 0},
             'on': [], 'off': []}
-    write_wav(os.path.join(OUT, 'rec_idle.wav'), plain_loop(y, IDLE), 0.9 / peak * 1.1)
+    m = (t >= IDLE[0]) & (t <= IDLE[1])
+    idle_hz = float(np.median(f0[m]))
+    info['idle']['rpm'] = round(idle_hz * RPM_PER_HZ, 1)
+    idle_loop, _ = steady_loop(y, t, f0, IDLE, idle_hz)
+    write_wav(os.path.join(OUT, 'rec_idle.wav'), idle_loop, 0.9 / peak * 1.1)
+    print('rec_idle.wav', f'{idle_hz:.1f} Hz, {len(idle_loop) / R:.2f}s')
     for kind, rpms, spans in (('on', ON_RPMS, RISES), ('off', OFF_RPMS, FALLS)):
         for rpm in rpms:
             hz = rpm / RPM_PER_HZ

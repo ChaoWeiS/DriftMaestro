@@ -187,15 +187,12 @@
   body.tilt #big { top: 40%; }
   body.tilt #menuBtn { left: max(12px, env(safe-area-inset-left)); bottom: auto; top: 22%; }
   body.tilt #menu { left: max(12px, env(safe-area-inset-left)); bottom: auto; top: calc(22% + 52px); }
-  body.tilt #driftBadge { top: auto; bottom: 64px; }
   #tiltLeft, #tiltRight { position: absolute; top: 36%; bottom: max(12px, env(safe-area-inset-bottom)); width: 19%;
     pointer-events: auto; display: grid; gap: 8px; }
   #tiltLeft { left: max(12px, env(safe-area-inset-left)); grid-template-rows: 30% 1fr; }
   #tiltRight { right: max(12px, env(safe-area-inset-right)); grid-template-rows: 1fr; }
   #tiltControls .pedal { background: #1d2027cc; }
   #tiltControls .hand { background: #2a2e37cc; }
-  #tiltWheel { position: absolute; left: 50%; top: max(6px, env(safe-area-inset-top)); width: 64px; height: 64px; margin-left: -32px; opacity: .85;
-    pointer-events: none; filter: drop-shadow(0 3px 6px #000); }
 </style>
 </head>
 <body>
@@ -308,7 +305,6 @@
     <div id="tiltRight">
       <div class="pedal" data-key="g"><div class="fill"></div><img src="/ui/pedal_accelerator.png" alt="" draggable="false"><label>GAS</label></div>
     </div>
-    <img id="tiltWheel" src="wheel.png" alt="" draggable="false">
   </div>
 </div>
 
@@ -1203,7 +1199,6 @@ function frame(now) {
     tiltDeg += (tiltRaw - tiltDeg) * (1 - Math.exp(-20 * dt));      // smoothed raw reading
     input.k = calibStep < 0 ? 1 : 0;
     shownSteer = calibStep < 0 ? tiltToSteer(tiltDeg) : 0;          // + = left
-    $('tiltWheel').style.transform = `rotate(${-shownSteer * 120}deg)`;
     if (calibStep >= 0) $('calibWheel').style.transform = `rotate(${calibStep === 3 ? -tiltToSteer(tiltDeg) * 120 : calibStep === 0 ? 0 : tiltDeg - (calibVals[0] || 0)}deg)`;
   } else {
     // the on-screen wheel: under your thumb while touching, otherwise it follows the car's wheel back to centre
