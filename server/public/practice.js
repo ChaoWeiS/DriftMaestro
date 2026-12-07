@@ -13,21 +13,30 @@ const PracticeTrack = (() => {
       + (-p0[i] + 3 * p1[i] - 3 * p2[i] + p3[i]) * t3));
   };
   function build(data) {
-    const ctrl = data.points, n = ctrl.length, pts = [];
-    for (let i = 0; i < n; i++) {
-      const p0 = ctrl[(i - 1 + n) % n], p1 = ctrl[i], p2 = ctrl[(i + 1) % n], p3 = ctrl[(i + 2) % n];
+    const ctrl = data.points, n = ctrl.length, pts = [], alt = [];
+    const open = !!data.open, zs = Array.isArray(data.z) && data.z.length === n ? data.z : null;
+    const C = i => open ? ctrl[Math.max(0, Math.min(n - 1, i))] : ctrl[((i % n) + n) % n];
+    for (let i = 0; i < (open ? n - 1 : n); i++) {
+      const p0 = C(i - 1), p1 = ctrl[i], p2 = C(i + 1), p3 = C(i + 2);
       const steps = Math.max(2, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / STEP));
-      for (let k = 0; k < steps; k++) pts.push(catmull(p0, p1, p2, p3, k / steps));
+      for (let k = 0; k < steps; k++) {
+        pts.push(catmull(p0, p1, p2, p3, k / steps));
+        alt.push(zs ? zs[i] + (zs[(i + 1) % n] - zs[i]) * k / steps : 0);
+      }
     }
-    const m = pts.length, normals = [], curv = [], cum = [];
+    if (open) { pts.push(ctrl[n - 1]); alt.push(zs ? zs[n - 1] : 0); }
+    const m = pts.length, normals = [], curv = [], cum = [], grade = [];
+    // sample k steps from i: wraps on a loop, stops at the ends of an open road
+    const at = (i, k) => open ? Math.max(0, Math.min(m - 1, i + k)) : (((i + k) % m) + m) % m;
     let length = 0;
     for (let i = 0; i < m; i++) {
-      const a = pts[(i - 1 + m) % m], b = pts[i], c = pts[(i + 1) % m];
+      const a = pts[at(i, -1)], b = pts[i], c = pts[at(i, 1)];
       let tx = c[0] - a[0], ty = c[1] - a[1]; const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
       normals.push([ty, -tx]);
       cum.push(length);
-      length += Math.hypot(c[0] - b[0], c[1] - b[1]);
-      const a2 = pts[(i - 3 + m) % m], c2 = pts[(i + 3) % m];
+      if (!(open && i === m - 1)) length += Math.hypot(c[0] - b[0], c[1] - b[1]);
+      grade.push((alt[at(i, 1)] - alt[at(i, -1)]) / Math.max(0.01, Math.hypot(c[0] - a[0], c[1] - a[1])));
+      const a2 = pts[at(i, -3)], c2 = pts[at(i, 3)];
       let d1x = b[0] - a2[0], d1y = b[1] - a2[1], d2x = c2[0] - b[0], d2y = c2[1] - b[1];
       const l1 = Math.hypot(d1x, d1y) || 1, l2 = Math.hypot(d2x, d2y) || 1;
       d1x /= l1; d1y /= l1; d2x /= l2; d2y /= l2;
@@ -38,21 +47,27 @@ const PracticeTrack = (() => {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
     const g = width / 2 + 30;
-    const t = { name: data.name || 'Track', width, walls, pts, normals, curv, cum, length,
-      bounds: [x0 - g, y0 - g, x1 - x0 + 2 * g, y1 - y0 + 2 * g] };
+    const t = { name: data.name || 'Track', width, walls, pts, normals, curv, cum, length, open, alt, grade,
+      terrain: data.terrain || null, bounds: [x0 - g, y0 - g, x1 - x0 + 2 * g, y1 - y0 + 2 * g] };
+    // point-to-point roads: start line a little way in (room for the grid), finish before the end (as track.gd)
+    t.startDist = open ? 90 : 0;
+    t.finishDist = open ? length - 40 : length;
+    t.progress = i => (cum[i] - t.startDist) / Math.max(1, t.finishDist - t.startDist);
     t.poseAt = d => {
-      d = ((d % length) + length) % length;
-      let i = 0; while (i < m - 1 && cum[i + 1] <= d) i++;
-      const j = (i + 1) % m, a = pts[i], b = pts[j];
+      d = open ? Math.max(0, Math.min(length - 0.01, d)) : ((d % length) + length) % length;
+      let lo = 0, hi = m - 1;                          // binary search: the last sample at or before d
+      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (cum[mid] <= d) lo = mid; else hi = mid - 1; }
+      const i = Math.min(lo, open ? m - 2 : m - 1), j = (i + 1) % m, a = pts[i], b = pts[j];
       const seg = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, f = Math.min(1, Math.max(0, (d - cum[i]) / seg));
       return { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, r: Math.atan2(b[1] - a[1], b[0] - a[0]) };
     };
     t.gridSlot = k => {
-      const row = Math.floor(k / 2), side = k % 2 === 0 ? -1 : 1, p = t.poseAt(-8 - row * 7.5);
+      const row = Math.floor(k / 2), side = k % 2 === 0 ? -1 : 1, p = t.poseAt(t.startDist - 8 - row * 7.5);
       const lx = Math.sin(p.r), ly = -Math.cos(p.r), off = Math.min(3.4, width * 0.25) * side;
       return { x: p.x + lx * off, y: p.y + ly * off, r: p.r };
     };
     t.segDist = (x, y, i) => {
+      if (open) i = Math.min(i, m - 2);
       const a = pts[i], b = pts[(i + 1) % m], dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
       const f = L ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L)) : 0;
       const cx = a[0] + dx * f, cy = a[1] + dy * f;
@@ -62,6 +77,7 @@ const PracticeTrack = (() => {
       let best = 0, bd = Infinity;
       const from = hint < 0 ? 0 : hint - win, count = hint < 0 ? m : win * 2 + 1;
       for (let k = 0; k < count; k++) {
+        if (open && (from + k < 0 || from + k > m - 2)) continue;
         const i = (((from + k) % m) + m) % m, d = t.segDist(x, y, i).d;
         if (d < bd) { bd = d; best = i; }
       }
@@ -70,12 +86,16 @@ const PracticeTrack = (() => {
     // brake boards, as in track.gd
     const marks = [], sharp = curv.map(c => Math.abs(c) > CORNER);
     for (let e = 0; e < m; e++) {
-      if (!sharp[e]) continue;
+      if (!sharp[e] || (open && e < 8)) continue;
       let entry = true;
       for (let k = 1; k < 8; k++) if (sharp[(e - k + m) % m]) { entry = false; break; }
       if (!entry) continue;
       let back = 0, k = e;
-      while (back < 260) { k = (k - 1 + m) % m; if (sharp[k]) break; back += Math.hypot(pts[(k + 1) % m][0] - pts[k][0], pts[(k + 1) % m][1] - pts[k][1]); }
+      while (back < 260) {
+        if (open && k === 0) break;
+        k = (k - 1 + m) % m; if (sharp[k]) break;
+        back += Math.hypot(pts[(k + 1) % m][0] - pts[k][0], pts[(k + 1) % m][1] - pts[k][1]);
+      }
       const side = curv[e] > 0 ? -1 : 1;
       for (const d of MARKS) {
         if (back < d + 10) continue;
@@ -156,7 +176,7 @@ const CarModel = {
 class PracticeRace {
   constructor(trackData, laps, spec) {
     this.track = PracticeTrack.build(trackData);
-    this.laps = laps;
+    this.laps = this.track.open ? 1 : laps;           // point to point: one run
     this.spec = spec || CarModel.resolve(null, 'street', {});
     this.car = this.newCar();
     this.reset();
@@ -176,7 +196,13 @@ class PracticeRace {
   mapMsg() {
     const t = this.track, flat = [];
     for (let i = 0; i < t.pts.length; i += 2) flat.push(t.pts[i][0], t.pts[i][1]);
-    return { t: 'map', name: t.name, width: t.width, pts: flat, bounds: t.bounds, marks: t.marks, walls: t.wallDist };
+    const msg = { t: 'map', name: t.name, width: t.width, pts: flat, bounds: t.bounds, marks: t.marks, walls: t.wallDist };
+    if (t.open) {
+      const a = t.poseAt(t.startDist), b = t.poseAt(t.finishDist);
+      Object.assign(msg, { open: true, start: [a.x, a.y, a.r], finish: [b.x, b.y, b.r] });
+    }
+    if (t.terrain) msg.terrain = t.terrain;
+    return msg;
   }
   // one frame: inputs in, physics, laps
   update(dt, inp) {
@@ -198,7 +224,21 @@ class PracticeRace {
       if (vo > 0) { c.impact = Math.max(c.impact || 0, vo); c.vx -= ox * vo * 1.3; c.vy -= oy * vo * 1.3; c.vx *= 0.9; c.vy *= 0.9; c.yaw *= 0.6; }
     }
     const prev = this.idx; this.idx = idx;
+    // hills: gravity along the road, projected onto the way the car points (as game.gd)
+    const gr = t.grade[idx] || 0, n = t.normals[idx];
+    c.slope = gr ? -9.81 * gr * (Math.cos(c.r) * -n[1] + Math.sin(c.r) * n[0]) : 0;
     if (this.state !== 2 || this.finishTime) return;
+    if (t.open) {                                         // point to point: start line, checkpoints, finish
+      const f = t.progress(idx);
+      if (this.lapsDone < 0) { if (f >= 0) { this.lapsDone = 0; this.cp = 1; this.lapStart = this.raceTime; } }
+      else if (this.cp === 1 && f > 0.33 && f < 0.6) this.cp = 2;
+      else if (this.cp === 2 && f > 0.66) this.cp = 3;
+      else if (this.cp === 3 && f >= 1) {
+        this.lapsDone = 1; this.best = this.raceTime - this.lapStart;
+        this.finishTime = this.raceTime; this.state = 3; this.stateTime = 0; this.saveRecords();
+      }
+      return;
+    }
     const f = idx / m;
     if (this.cp === 1 && f > 0.30 && f < 0.50) this.cp = 2;
     else if (this.cp === 2 && f > 0.63 && f < 0.85) this.cp = 3;
@@ -247,6 +287,7 @@ class PracticeRace {
     if (brake > 0) { if (vl > 0.5) acc -= Math.pow(brake, S.brakeCurve) * S.brake; else if (vl > -P.reverseMax) acc -= brake * P.reverseAccel; }
     if (hand) acc -= Math.sign(vl) * S.brake * 0.3;
     acc -= Math.sign(vl) * P.rolling + vl * Math.abs(vl) * S.drag;
+    acc += c.slope || 0;                                  // downhill helps, uphill drags
     if (c.grass) acc -= vl * P.grassDrag;
     let nl = vl + acc * dt;
     if (Math.sign(nl) !== Math.sign(vl) && throttle === 0 && brake === 0) nl = 0;

@@ -85,6 +85,7 @@ var drifting := false
 var drift_score := 0.0
 var on_grass := false            ## set by game.gd from the track each step
 var frozen := false              ## held still (e.g. during the race countdown)
+var slope_accel := 0.0           ## m/s² along the car from the hill (set by game.gd; + = pushed forward)
 var impact := 0.0                ## hardest hit (m/s into a wall or car) since last taken, for crash sounds
 
 @export_group("Grass")
@@ -375,6 +376,7 @@ func step(dt: float) -> void:
 	if handbrake:
 		accel -= signf(v_long) * brake_decel * 0.3
 	accel -= signf(v_long) * rolling_resist + v_long * absf(v_long) * air_drag
+	accel += slope_accel             # downhill helps, uphill drags
 	if on_grass:
 		accel -= v_long * grass_drag
 	var new_long := v_long + accel * dt

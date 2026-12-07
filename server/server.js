@@ -148,7 +148,7 @@ const server = http.createServer(async (req, res) => {
     try {
       const list = fs.readdirSync(TRACKS).filter(f => f.endsWith('.json')).sort().map(f => {
         const t = JSON.parse(fs.readFileSync(path.join(TRACKS, f), 'utf8'));
-        return { file: f, name: t.name || f, walls: !!t.walls };
+        return { file: f, name: t.name || f, walls: !!t.walls, open: !!t.open };
       });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify(list));

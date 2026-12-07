@@ -21,9 +21,69 @@ func _quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, col: Color) -> void:
 	draw_primitive(PackedVector2Array([a, c, d]), cols, PackedVector2Array())
 
 
+var _terrain_tex: ImageTexture
+var _contours := PackedVector2Array()   # pairs of points (line segments), metres
+
+
 func set_track(t: Track) -> void:
 	track = t
+	_build_terrain()
 	queue_redraw()
+
+
+## Mountain tracks: the ground's height as a shaded picture (light from the top left, higher
+## ground a little lighter) and contour lines every 20 m.
+func _build_terrain() -> void:
+	_terrain_tex = null
+	_contours.clear()
+	if track == null or track.terrain.is_empty():
+		return
+	var T := track.terrain
+	var w := int(T.w)
+	var h := int(T.h)
+	var cell := float(T.cell)
+	var z: Array = T.z
+	var zmin := INF
+	var zmax := -INF
+	for v in z:
+		zmin = minf(zmin, float(v))
+		zmax = maxf(zmax, float(v))
+	var img := Image.create(w, h, false, Image.FORMAT_RGB8)
+	var low := Color(0.13, 0.3, 0.16)
+	var high := Color(0.36, 0.5, 0.27)
+	for y in h:
+		for x in w:
+			var zc := float(z[y * w + x])
+			var dzx := float(z[y * w + mini(x + 1, w - 1)]) - float(z[y * w + maxi(x - 1, 0)])
+			var dzy := float(z[mini(y + 1, h - 1) * w + x]) - float(z[maxi(y - 1, 0) * w + x])
+			var shade := clampf(1.0 + (dzx + dzy) / (2.0 * cell) * -2.5, 0.6, 1.35)   # lit from the top left
+			var c := low.lerp(high, (zc - zmin) / maxf(1.0, zmax - zmin)) * shade
+			img.set_pixel(x, y, Color(c, 1.0))
+	_terrain_tex = ImageTexture.create_from_image(img)
+	# contour lines every 20 m: marching squares, one short segment per cell crossing;
+	# each cell only looks at the levels between its lowest and highest corner
+	var origin := Vector2(float(T.x0), float(T.y0))
+	for y in h - 1:
+		for x in w - 1:
+			var v := [float(z[y * w + x]), float(z[y * w + x + 1]), float(z[(y + 1) * w + x + 1]), float(z[(y + 1) * w + x])]
+			var lo: float = minf(minf(v[0], v[1]), minf(v[2], v[3]))
+			var hi: float = maxf(maxf(v[0], v[1]), maxf(v[2], v[3]))
+			var level := ceilf(lo / 20.0) * 20.0
+			while level < hi:
+				var hits := PackedVector2Array()
+				for e in 4:
+					var a: float = v[e]
+					var b: float = v[(e + 1) % 4]
+					if (a < level) != (b < level):
+						var f := (level - a) / (b - a)
+						var c0 := Vector2(x + (1 if e == 1 or e == 2 else 0), y + (1 if e >= 2 else 0))
+						var e1 := (e + 1) % 4
+						var c1 := Vector2(x + (1 if e1 == 1 or e1 == 2 else 0), y + (1 if e1 >= 2 else 0))
+						hits.append(origin + c0.lerp(c1, f) * cell)
+				for k in range(0, hits.size() - 1, 2):
+					_contours.append(hits[k])
+					_contours.append(hits[k + 1])
+				level += 20.0
 
 
 func _draw() -> void:
@@ -32,6 +92,17 @@ func _draw() -> void:
 	var b := track.bounds
 	draw_rect(Rect2(b.position * M, b.size * M).grow(600 * M), GRASS.darkened(0.12))
 	draw_rect(Rect2(b.position * M, b.size * M), GRASS)
+	if _terrain_tex:
+		var T := track.terrain
+		var cell := float(T.cell)
+		# each pixel is the height at a grid point: centre the picture on the grid
+		var origin := Vector2(float(T.x0), float(T.y0)) - Vector2(cell, cell) * 0.5
+		draw_texture_rect(_terrain_tex, Rect2(origin * M, Vector2(int(T.w), int(T.h)) * cell * M), false)
+		if _contours.size() >= 2:
+			var scaled := PackedVector2Array()
+			for q in _contours:
+				scaled.append(q * M)
+			draw_multiline(scaled, Color(0, 0, 0, 0.18), 0.35 * M)
 
 	var n := track.sample_count()
 	var hw := track.width * 0.5
@@ -48,6 +119,8 @@ func _draw() -> void:
 		var c := track.curvature[i]
 		if absf(c) < KERB_MIN_CURVE:
 			continue
+		if track.open and i == n - 1:
+			continue
 		var j := (i + 1) % n
 		var col := Color(0.85, 0.13, 0.13) if (i / 2) % 2 == 0 else Color(0.96, 0.96, 0.96)
 		for s: float in [1.0, -1.0]:
@@ -57,29 +130,34 @@ func _draw() -> void:
 				(track.pts[j] + o1 * (hw + 1.1)) * M, (track.pts[i] + o0 * (hw + 1.1)) * M, col)
 
 	# asphalt as one strip of quads
-	for i in n:
+	for i in (n - 1 if track.open else n):
 		var j := (i + 1) % n
 		_quad(left[i], left[j], right[j], right[i], ASPHALT)
 
 	# white edge lines
 	var edge := Color(1, 1, 1, 0.85)
 	var lw := 0.25 * M
-	left.append(left[0])
-	right.append(right[0])
+	if not track.open:
+		left.append(left[0])
+		right.append(right[0])
 	draw_polyline(left, edge, lw)
 	draw_polyline(right, edge, lw)
 
-	# chequered start/finish line
-	var start := track.pose_at(0.0)
-	var dir := start.x
-	var side := Vector2(dir.y, -dir.x)
-	var squares := maxi(4, int(track.width))
-	var sq := track.width / squares
-	for row in 2:
-		for k in squares:
-			var col := Color.WHITE if (k + row) % 2 == 0 else Color(0.08, 0.08, 0.08)
-			var a := start.origin + side * (hw - k * sq) + dir * (row * sq)
-			_quad(a * M, (a - side * sq) * M, (a - side * sq + dir * sq) * M, (a + dir * sq) * M, col)
+	# chequered start/finish line (an open road has both)
+	var lines := [track.start_dist()]
+	if track.open:
+		lines.append(track.finish_dist())
+	for at: float in lines:
+		var start := track.pose_at(at)
+		var dir := start.x
+		var side := Vector2(dir.y, -dir.x)
+		var squares := maxi(4, int(track.width))
+		var sq := track.width / squares
+		for row in 2:
+			for k in squares:
+				var col := Color.WHITE if (k + row) % 2 == 0 else Color(0.08, 0.08, 0.08)
+				var a := start.origin + side * (hw - k * sq) + dir * (row * sq)
+				_quad(a * M, (a - side * sq) * M, (a - side * sq + dir * sq) * M, (a + dir * sq) * M, col)
 
 	# grid boxes
 	if show_grid:
@@ -99,7 +177,7 @@ func _draw() -> void:
 			var w := (1.5 if pass_i == 0 else 1.0) * M
 			var col := Color(0.16, 0.18, 0.2) if pass_i == 0 else Color(0.71, 0.73, 0.76)
 			for ws: float in [1.0, -1.0]:
-				for i in n:
+				for i in (n - 1 if track.open else n):
 					var j := (i + 1) % n
 					# skip the inside of corners tighter than the wall offset (it would fold over itself)
 					if track.curvature[i] * ws * walls > 0.85 or track.curvature[j] * ws * walls > 0.85:

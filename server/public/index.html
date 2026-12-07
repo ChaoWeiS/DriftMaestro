@@ -948,7 +948,9 @@ function drawTrackList() {
     b.onclick = () => { practicePick = i; drawTrackList(); };
     box.appendChild(b);
   });
-  $('lapsText').textContent = practiceLaps + (practiceLaps === 1 ? ' lap' : ' laps');
+  const pick = practiceTracks[practicePick], oneRun = pick && pick.open;
+  $('lapsText').textContent = oneRun ? 'One run, start to finish' : practiceLaps + (practiceLaps === 1 ? ' lap' : ' laps');
+  $('lapsMinus').style.visibility = $('lapsPlus').style.visibility = oneRun ? 'hidden' : '';
 }
 $('lapsMinus').onclick = () => { practiceLaps = Math.max(1, practiceLaps - 1); drawTrackList(); };
 $('lapsPlus').onclick = () => { practiceLaps = Math.min(20, practiceLaps + 1); drawTrackList(); };
@@ -1358,15 +1360,16 @@ function setTrack(m) {
   const c = [];
   for (let i = 0; i + 1 < m.pts.length; i += 2) c.push([m.pts[i], m.pts[i + 1]]);
   const n = c.length, hw = m.width / 2, L = [], R = [], kerbs = [];
+  const open = !!m.open, at = (i, k) => open ? Math.max(0, Math.min(n - 1, i + k)) : (((i + k) % n) + n) % n;
   const nrm = [];
   for (let i = 0; i < n; i++) {
-    const a = c[(i - 1 + n) % n], b = c[(i + 1) % n];
+    const a = c[at(i, -1)], b = c[at(i, 1)];
     let tx = b[0] - a[0], ty = b[1] - a[1]; const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
     nrm.push([ty, -tx]);
     L.push([c[i][0] + ty * hw, c[i][1] - tx * hw]); R.push([c[i][0] - ty * hw, c[i][1] + tx * hw]);
   }
   for (let i = 0; i < n; i++) {   // curvature from neighbouring directions
-    const a = c[(i - 2 + n) % n], b = c[i], d = c[(i + 2) % n];
+    const a = c[at(i, -2)], b = c[i], d = c[at(i, 2)];
     const d1 = Math.atan2(b[1] - a[1], b[0] - a[0]), d2 = Math.atan2(d[1] - b[1], d[0] - b[0]);
     const turn = Math.abs(Math.atan2(Math.sin(d2 - d1), Math.cos(d2 - d1)));
     const span = Math.hypot(d[0] - a[0], d[1] - a[1]) / 2 || 1;
@@ -1378,7 +1381,7 @@ function setTrack(m) {
     for (const side of [1, -1]) {
       const seg = [];
       for (let i = 0; i < n; i++) {
-        const a = c[(i - 2 + n) % n], b = c[i], d = c[(i + 2) % n];
+        const a = c[at(i, -2)], b = c[i], d = c[at(i, 2)];
         const d1 = Math.atan2(b[1] - a[1], b[0] - a[0]), d2 = Math.atan2(d[1] - b[1], d[0] - b[0]);
         const k = -Math.atan2(Math.sin(d2 - d1), Math.cos(d2 - d1)) / (Math.hypot(d[0] - a[0], d[1] - a[1]) / 2 || 1);   // + = left
         seg.push(k * side * wd > 0.85 ? null : [c[i][0] + nrm[i][0] * side * wd, c[i][1] + nrm[i][1] * side * wd]);
@@ -1387,8 +1390,52 @@ function setTrack(m) {
     }
   }
   const p0 = c[0], p1 = c[1];
-  arena = { c, L, R, kerbs, nrm, hw, walls, bounds: m.bounds, marks: m.marks || [], start: [p0, Math.atan2(p1[1] - p0[1], p1[0] - p0[0])] };
+  // start (and, on a point-to-point road, finish) lines
+  const lines = open && m.start ? [m.start, m.finish] : [[p0[0], p0[1], Math.atan2(p1[1] - p0[1], p1[0] - p0[0])]];
+  arena = { c, L, R, kerbs, nrm, hw, walls, open, bounds: m.bounds, marks: m.marks || [],
+    lines: lines.filter(Boolean).map(l => [[l[0], l[1]], l[2]]), terrain: m.terrain ? terrainImage(m.terrain) : null };
   document.title = 'DriftMaestro – ' + trackName;
+}
+
+// Mountain tracks: the ground's height as a picture (shaded from the top left, higher a little
+// lighter) with contour lines every 20 m. Drawn once; each frame just scales it into place.
+function terrainImage(T) {
+  const S = 4, cv = document.createElement('canvas');                // 4 px per grid cell
+  cv.width = T.w * S; cv.height = T.h * S;
+  const g = cv.getContext('2d'), z = T.z, w = T.w, h = T.h;
+  let lo = Infinity, hi = -Infinity; for (const v of z) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  const small = document.createElement('canvas'); small.width = w; small.height = h;
+  const sg = small.getContext('2d'), img = sg.createImageData(w, h);
+  const low = [33, 77, 41], high = [92, 128, 69];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const v = z[y * w + x], dzx = z[y * w + Math.min(x + 1, w - 1)] - z[y * w + Math.max(x - 1, 0)];
+    const dzy = z[Math.min(y + 1, h - 1) * w + x] - z[Math.max(y - 1, 0) * w + x];
+    const shade = Math.max(0.6, Math.min(1.35, 1 + (dzx + dzy) / (2 * T.cell) * -2.5));
+    const f = (v - lo) / Math.max(1, hi - lo), o = (y * w + x) * 4;
+    for (let k = 0; k < 3; k++) img.data[o + k] = Math.min(255, (low[k] + (high[k] - low[k]) * f) * shade);
+    img.data[o + 3] = 255;
+  }
+  sg.putImageData(img, 0, 0);
+  g.imageSmoothingEnabled = true; g.drawImage(small, 0, 0, cv.width, cv.height);
+  // contours: marching squares, one segment per cell crossing
+  g.strokeStyle = 'rgba(0,0,0,0.2)'; g.lineWidth = 1.2; g.beginPath();
+  const corner = e => [e === 1 || e === 2 ? 1 : 0, e >= 2 ? 1 : 0];
+  for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) {
+    const v = [z[y * w + x], z[y * w + x + 1], z[(y + 1) * w + x + 1], z[(y + 1) * w + x]];
+    for (let L = Math.ceil(Math.min(...v) / 20) * 20; L < Math.max(...v); L += 20) {
+      const hits = [];
+      for (let e = 0; e < 4; e++) {
+        const a = v[e], b = v[(e + 1) % 4];
+        if ((a < L) !== (b < L)) {
+          const f = (L - a) / (b - a), c0 = corner(e), c1 = corner((e + 1) % 4);
+          hits.push([(x + c0[0] + (c1[0] - c0[0]) * f + 0.5) * S, (y + c0[1] + (c1[1] - c0[1]) * f + 0.5) * S]);
+        }
+      }
+      for (let k = 0; k + 1 < hits.length; k += 2) { g.moveTo(...hits[k]); g.lineTo(...hits[k + 1]); }
+    }
+  }
+  g.stroke();
+  return { cv, x: T.x0 - T.cell / 2, y: T.y0 - T.cell / 2, w: T.w * T.cell, h: T.h * T.cell };
 }
 
 function drawArena() {
@@ -1397,10 +1444,12 @@ function drawArena() {
   if (bounds) {
     ctx.fillStyle = '#2c5e33'; ctx.fillRect(bounds[0] - 500, bounds[1] - 500, bounds[2] + 1000, bounds[3] + 1000);
     ctx.fillStyle = '#33693a'; ctx.fillRect(bounds[0], bounds[1], bounds[2], bounds[3]);
+    if (arena.terrain) { const T = arena.terrain; ctx.drawImage(T.cv, T.x, T.y, T.w, T.h); }
     ctx.strokeStyle = '#d9dde6'; ctx.lineWidth = 0.8; ctx.strokeRect(bounds[0], bounds[1], bounds[2], bounds[3]);
   }
   // kerbs (red/white, a bit wider than the road)
   for (const i of kerbs) {
+    if (arena.open && i === n - 1) continue;
     const j = (i + 1) % n;
     ctx.fillStyle = (Math.floor(i / 1) % 2) ? '#f2f2f2' : '#d92121';
     for (const s of [1, -1]) {
@@ -1415,7 +1464,7 @@ function drawArena() {
   // asphalt: the band between the two edges
   ctx.fillStyle = '#6b6e73';
   ctx.beginPath();
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < (arena.open ? n - 1 : n); i++) {
     const j = (i + 1) % n;
     ctx.moveTo(L[i][0], L[i][1]); ctx.lineTo(L[j][0], L[j][1]); ctx.lineTo(R[j][0], R[j][1]); ctx.lineTo(R[i][0], R[i][1]); ctx.closePath();
   }
@@ -1424,7 +1473,7 @@ function drawArena() {
   ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 0.25;
   for (const E of [L, R]) {
     ctx.beginPath(); ctx.moveTo(E[0][0], E[0][1]);
-    for (let i = 1; i <= n; i++) ctx.lineTo(E[i % n][0], E[i % n][1]);
+    for (let i = 1; i <= (arena.open ? n - 1 : n); i++) ctx.lineTo(E[i % n][0], E[i % n][1]);
     ctx.stroke();
   }
   // walls: grey concrete barriers (kerbs are the red/white ones)
@@ -1433,7 +1482,7 @@ function drawArena() {
     for (const seg of arena.walls) {
       ctx.beginPath();
       let pen = false;
-      for (let i = 0; i <= seg.length; i++) {
+      for (let i = 0; i <= (arena.open ? seg.length - 1 : seg.length); i++) {
         const p = seg[i % seg.length];
         if (!p) { pen = false; continue; }
         if (pen) ctx.lineTo(p[0], p[1]); else { ctx.moveTo(p[0], p[1]); pen = true; }
@@ -1450,15 +1499,17 @@ function drawArena() {
     ctx.fillStyle = '#141418'; ctx.save(); ctx.scale(1 / 38, 1 / 38); ctx.fillText(String(d), 0, 2); ctx.restore();   // 40px text scaled to ~1 m
     ctx.restore();
   }
-  // chequered start line
-  const [[sx, sy], ang] = arena.start, sq = (hw * 2) / Math.max(4, Math.round(hw * 2));
-  ctx.save(); ctx.translate(sx, sy); ctx.rotate(ang);
-  for (let row = 0; row < 2; row++)
-    for (let k = 0; k * sq < hw * 2 - 0.01; k++) {
-      ctx.fillStyle = (k + row) % 2 ? '#141414' : '#ffffff';
-      ctx.fillRect(row * sq, -hw + k * sq, sq, sq);
-    }
-  ctx.restore();
+  // chequered start line (and finish line on a point-to-point road)
+  for (const [[sx, sy], ang] of arena.lines) {
+    const sq = (hw * 2) / Math.max(4, Math.round(hw * 2));
+    ctx.save(); ctx.translate(sx, sy); ctx.rotate(ang);
+    for (let row = 0; row < 2; row++)
+      for (let k = 0; k * sq < hw * 2 - 0.01; k++) {
+        ctx.fillStyle = (k + row) % 2 ? '#141414' : '#ffffff';
+        ctx.fillRect(row * sq, -hw + k * sq, sq, sq);
+      }
+    ctx.restore();
+  }
 }
 
 // skid marks: laid behind the rear wheels of any car the game says is sliding

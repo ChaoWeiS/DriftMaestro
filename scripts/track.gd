@@ -30,6 +30,15 @@ var bounds := Rect2()
 ## {"pos": Vector2, "angle": travel direction, "dist": 200}
 var markers: Array = []
 
+# point-to-point (mountain) roads: start line a little way in, finish line before the end
+var open := false
+const OPEN_START := 90.0        # metres from the road's start to the start line (room for the grid)
+const OPEN_END := 40.0          # finish line this far before the road ends
+var heights := PackedFloat32Array()   # height (m) at each control point; empty = flat
+var alt := PackedFloat32Array()       # height at each sample
+var grade := PackedFloat32Array()     # rise per metre forward at each sample (+ = uphill)
+var terrain := {}                     # coarse ground-height grid around the road, for drawing
+
 const CORNER_CURVE := 1.0 / 45.0        # corners tighter than a 45 m radius get brake boards
 const MARKER_DISTS := [200, 150, 100, 50]
 
@@ -75,6 +84,14 @@ static func from_dict(data: Dictionary) -> Track:
 	for p in raw:
 		c.append(Vector2(float(p[0]), float(p[1])))
 	t.control = c
+	t.open = bool(data.get("open", false))
+	var zs = data.get("z", [])
+	if typeof(zs) == TYPE_ARRAY and zs.size() == c.size():
+		for z in zs:
+			t.heights.append(float(z))
+	var ter = data.get("terrain", {})
+	if typeof(ter) == TYPE_DICTIONARY:
+		t.terrain = ter
 	t.rebuild()
 	return t
 
@@ -86,6 +103,12 @@ func to_dict() -> Dictionary:
 	var d := {"name": name, "width": width, "points": arr}
 	if walls > 0.0:
 		d["walls"] = walls
+	if open:
+		d["open"] = true
+	if heights.size() == control.size():
+		d["z"] = Array(heights)
+	if not terrain.is_empty():
+		d["terrain"] = terrain
 	return d
 
 
@@ -117,33 +140,50 @@ static func _catmull(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, t: floa
 			+ (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
 
 
+## Sample index k steps from i: wraps on a loop, stops at the ends of an open road.
+func _at(i: int, k: int) -> int:
+	var m := pts.size()
+	return clampi(i + k, 0, m - 1) if open else posmod(i + k, m)
+
+
 func rebuild() -> void:
 	pts.clear()
+	alt.clear()
 	var n := control.size()
-	for i in n:
-		var p0 := control[(i - 1 + n) % n]
+	var has_z := heights.size() == n
+	var segs := n - 1 if open else n
+	for i in segs:
+		var p0 := control[clampi(i - 1, 0, n - 1)] if open else control[(i - 1 + n) % n]
 		var p1 := control[i]
 		var p2 := control[(i + 1) % n]
-		var p3 := control[(i + 2) % n]
+		var p3 := control[mini(i + 2, n - 1)] if open else control[(i + 2) % n]
 		var steps := maxi(2, ceili(p1.distance_to(p2) / STEP))
 		for k in steps:
 			pts.append(_catmull(p0, p1, p2, p3, float(k) / steps))
+			alt.append(lerpf(heights[i], heights[(i + 1) % n], float(k) / steps) if has_z else 0.0)
+	if open:
+		pts.append(control[n - 1])
+		alt.append(heights[n - 1] if has_z else 0.0)
 	var m := pts.size()
 	normals.resize(m)
 	curvature.resize(m)
 	cum.resize(m)
+	grade.resize(m)
 	length = 0.0
 	for i in m:
-		var a := pts[(i - 1 + m) % m]
+		var a := pts[_at(i, -1)]
 		var b := pts[i]
-		var c := pts[(i + 1) % m]
+		var c := pts[_at(i, 1)]
 		var tangent := (c - a).normalized()
 		normals[i] = Vector2(tangent.y, -tangent.x)      # left of travel (y points down)
 		cum[i] = length
-		length += b.distance_to(c)
+		var seg_len := b.distance_to(c)
+		if not (open and i == m - 1):
+			length += seg_len
+		grade[i] = (alt[_at(i, 1)] - alt[_at(i, -1)]) / maxf(a.distance_to(c), 0.01)
 		# curvature from the turn between neighbouring segments
-		var a2 := pts[(i - 3 + m) % m]
-		var c2 := pts[(i + 3) % m]
+		var a2 := pts[_at(i, -3)]
+		var c2 := pts[_at(i, 3)]
 		var d1 := (b - a2).normalized()
 		var d2 := (c2 - b).normalized()
 		var turn := atan2(d1.cross(d2), d1.dot(d2))
@@ -153,6 +193,40 @@ func rebuild() -> void:
 		r = r.expand(p)
 	bounds = r.grow(width * 0.5 + 30.0)
 	_place_markers()
+
+
+## Where the start line is, in metres along the road (0 on a loop).
+func start_dist() -> float:
+	return OPEN_START if open else 0.0
+
+
+## Where the finish line is (the start line again, a lap later, on a loop).
+func finish_dist() -> float:
+	return length - OPEN_END if open else length
+
+
+## 0 at the start line, 1 at the finish (open roads), for sample i.
+func progress(i: int) -> float:
+	return (cum[i] - start_dist()) / maxf(1.0, finish_dist() - start_dist())
+
+
+## Altitude at a world position (metres), from the terrain grid; 0 off the grid.
+func terrain_height(p: Vector2) -> float:
+	if terrain.is_empty():
+		return 0.0
+	var cell := float(terrain.cell)
+	var gx := (p.x - float(terrain.x0)) / cell
+	var gy := (p.y - float(terrain.y0)) / cell
+	var w := int(terrain.w)
+	var h := int(terrain.h)
+	var zs: Array = terrain.z
+	var ix := clampi(int(gx), 0, w - 2)
+	var iy := clampi(int(gy), 0, h - 2)
+	var fx := clampf(gx - ix, 0.0, 1.0)
+	var fy := clampf(gy - iy, 0.0, 1.0)
+	var z0 := lerpf(float(zs[iy * w + ix]), float(zs[iy * w + ix + 1]), fx)
+	var z1 := lerpf(float(zs[(iy + 1) * w + ix]), float(zs[(iy + 1) * w + ix + 1]), fx)
+	return lerpf(z0, z1, fy)
 
 
 ## 200/150/100/50 boards before each corner, on the outside of the approach,
@@ -168,6 +242,8 @@ func _place_markers() -> void:
 		if not sharp[e]:
 			continue
 		var entry := true
+		if open and e < 8:
+			continue
 		for k in range(1, 8):
 			if sharp[posmod(e - k, m)]:
 				entry = false
@@ -178,6 +254,8 @@ func _place_markers() -> void:
 		var back := 0.0
 		var k := e
 		while back < 260.0:
+			if open and k == 0:
+				break
 			k = posmod(k - 1, m)
 			if sharp[k]:
 				break
@@ -214,6 +292,8 @@ func nearest(pos: Vector2, hint: int = -1, window: int = 40) -> int:
 		count = window * 2 + 1
 	for k in count:
 		var i := posmod(from + k, m)
+		if open and (from + k < 0 or from + k > m - 2):
+			continue
 		var d := _seg_dist2(pos, i)
 		if d < best_d:
 			best_d = d
@@ -222,6 +302,8 @@ func nearest(pos: Vector2, hint: int = -1, window: int = 40) -> int:
 
 
 func _seg_dist2(pos: Vector2, i: int) -> float:
+	if open:
+		i = mini(i, pts.size() - 2)
 	var a := pts[i]
 	var b := pts[(i + 1) % pts.size()]
 	return pos.distance_squared_to(Geometry2D.get_closest_point_to_segment(pos, a, b))
@@ -233,6 +315,8 @@ func distance_from_centre(pos: Vector2, i: int) -> float:
 
 ## Closest point on the centreline segment i..i+1.
 func closest_on_centre(pos: Vector2, i: int) -> Vector2:
+	if open:
+		i = mini(i, pts.size() - 2)
 	return Geometry2D.get_closest_point_to_segment(pos, pts[i], pts[(i + 1) % pts.size()])
 
 
@@ -243,7 +327,7 @@ func wall_distance() -> float:
 
 ## Position and heading at a distance along the track (negative = behind the start line).
 func pose_at(dist: float) -> Transform2D:
-	dist = fposmod(dist, length)
+	dist = clampf(dist, 0.0, length - 0.01) if open else fposmod(dist, length)
 	var i := cum.bsearch(dist) - 1
 	i = clampi(i, 0, pts.size() - 1)
 	var j := (i + 1) % pts.size()
@@ -258,7 +342,7 @@ func pose_at(dist: float) -> Transform2D:
 func grid_slot(k: int) -> Transform2D:
 	var row := k / 2
 	var side := -1.0 if k % 2 == 0 else 1.0
-	var pose := pose_at(-8.0 - row * 7.5)
+	var pose := pose_at(start_dist() - 8.0 - row * 7.5)
 	var left := Vector2(pose.x.y, -pose.x.x)
 	return Transform2D(pose.get_rotation(), pose.origin + left * side * minf(3.4, width * 0.25))
 
@@ -272,6 +356,14 @@ func compact_markers() -> Array:
 
 
 ## Sample points for sending to phones: every other sample, rounded.
+## Heights for sending to phones: one per sent point (every other sample), whole metres x10.
+func compact_heights() -> Array:
+	var out := []
+	for i in range(0, alt.size(), 2):
+		out.append(roundi(alt[i] * 10.0))
+	return out
+
+
 func compact_points() -> Array:
 	var out := []
 	for i in range(0, pts.size(), 2):

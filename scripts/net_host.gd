@@ -222,6 +222,14 @@ func _send_map(id: String = "") -> void:
 		"walls": game.active_walls(),
 		"bounds": [b.position.x, b.position.y, b.size.x, b.size.y],
 	}
+	if t.open:
+		var s0 := t.pose_at(t.start_dist())
+		var s1 := t.pose_at(t.finish_dist())
+		msg["open"] = true
+		msg["start"] = [snappedf(s0.origin.x, 0.1), snappedf(s0.origin.y, 0.1), snappedf(s0.get_rotation(), 0.001)]
+		msg["finish"] = [snappedf(s1.origin.x, 0.1), snappedf(s1.origin.y, 0.1), snappedf(s1.get_rotation(), 0.001)]
+	if not t.terrain.is_empty():
+		msg["terrain"] = t.terrain
 	if id != "":
 		msg["id"] = id
 	_send(msg)

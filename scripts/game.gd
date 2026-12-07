@@ -91,6 +91,10 @@ func _ready() -> void:
 				start_race()
 			"--autostart=editor":
 				menu.open_editor.emit()
+			"--autostart=mountain":   # a point-to-point road with hills and terrain
+				for f: String in track_files:
+					if f.contains("akina_downhill"):
+						_start_single(f, 1, true)
 
 
 # ---------------------------------------------------------------- modes
@@ -193,6 +197,8 @@ func load_track(file: String) -> void:
 
 func set_track(t: Track) -> void:
 	track = t
+	if t.open:
+		laps = 1          # point to point: one run
 	ground.walls = active_walls()
 	ground.set_track(t)
 	for c in skid_layer.get_children():
@@ -371,12 +377,21 @@ func _track_cars() -> void:
 			idx = track.nearest(pos)       # lost (far off on the grass): search everywhere
 			dist = track.distance_from_centre(pos, idx)
 		car.on_grass = dist > hw + 0.4
+		# hills: gravity along the road, projected onto the way the car points
+		if track.grade.size() == n and track.grade[idx] != 0.0:
+			var nrm := track.normals[idx]
+			car.slope_accel = -9.81 * track.grade[idx] * car.forward().dot(Vector2(-nrm.y, nrm.x))
+		else:
+			car.slope_accel = 0.0
 		var wall := active_walls()
 		if wall > 0.0 and dist > wall - 1.0:
 			_hit_wall(car, pos, idx, wall - 1.0)
 		var prev: int = p.idx
 		p.idx = idx
 		if state != State.RACE or p.finish_pos != 0:
+			continue
+		if track.open:
+			_open_road_progress(id, p, idx)
 			continue
 		# checkpoints a third and two thirds round, then the line
 		var f := float(idx) / n
@@ -396,6 +411,26 @@ func _track_cars() -> void:
 				finishers.append(id)
 				p.finish_pos = finishers.size()
 				p.finish_time = race_time
+
+
+## Point-to-point road: cross the start line, pass both checkpoints, reach the finish.
+func _open_road_progress(id: String, p: Dictionary, idx: int) -> void:
+	var f := track.progress(idx)
+	if p.laps < 0:
+		if f >= 0.0:
+			p.laps = 0
+			p.cp = 1
+			p.lap_start = race_time
+	elif p.cp == 1 and f > 0.33 and f < 0.6:
+		p.cp = 2
+	elif p.cp == 2 and f > 0.66:
+		p.cp = 3
+	elif p.cp == 3 and f >= 1.0:
+		p.laps = 1
+		p.best = race_time - p.lap_start
+		finishers.append(id)
+		p.finish_pos = finishers.size()
+		p.finish_time = race_time
 
 
 ## Distance from the centreline to the walls in use (0 = no walls).
@@ -442,6 +477,8 @@ func standings() -> Array:
 
 
 func _progress(p: Dictionary, n: float) -> float:
+	if track.open:
+		return track.progress(p.idx) + (1.0 if p.finish_pos != 0 else 0.0)
 	var frac := float(p.idx) / n
 	if p.cp == 3 and frac < 0.5:
 		frac = 0.0                     # crossed the line backwards: doesn't count
@@ -634,7 +671,7 @@ func _update_hud() -> void:
 		State.LOBBY:
 			lines.append("%s  ·  free driving" % title)
 		State.COUNTDOWN, State.RACE:
-			lines.append("%s  ·  %d laps  ·  %s" % [title, laps, _fmt_time(race_time)])
+			lines.append("%s  ·  %s  ·  %s" % [title, _laps_text(), _fmt_time(race_time)])
 		State.RESULTS:
 			lines.append("%s  ·  results" % title)
 	var pos := 1
@@ -668,7 +705,7 @@ func _update_single_hud() -> void:
 	if track == null:
 		return
 	if not players.has(solo_id):
-		scores.text = "%s  ·  %d laps" % [track.name, laps]
+		scores.text = "%s  ·  %s" % [track.name, _laps_text()]
 		_center.text = "Scan the QR code\nwith your phone"
 		_center.add_theme_font_size_override("font_size", 64)
 		return
@@ -676,7 +713,7 @@ func _update_single_hud() -> void:
 	var me: Dictionary = players[solo_id]
 	var rec := Records.get_for(track.name)
 	var lines: PackedStringArray = []
-	lines.append("%s  ·  %d laps" % [track.name, laps])
+	lines.append("%s  ·  %s" % [track.name, _laps_text()])
 	match state:
 		State.COUNTDOWN:
 			lines.append("Get ready…")
@@ -725,6 +762,11 @@ func _update_tach_and_sound(dt: float) -> void:
 	_engine.setup()
 	_engine.update(dt, car)
 	_engine.crash(car.take_impact())
+
+
+## "3 laps", or "Start to finish" on a point-to-point road.
+func _laps_text() -> String:
+	return "Start to finish" if track and track.open else "%d laps" % laps
 
 
 static func _fmt_time(t: float) -> String:
@@ -835,7 +877,7 @@ func _change_track() -> void:
 
 
 func _change_laps(d: int) -> void:
-	if state == State.LOBBY or state == State.RESULTS:
+	if (state == State.LOBBY or state == State.RESULTS) and not (track and track.open):
 		laps = clampi(laps + d, 1, 20)
 		_update_controls()
 
@@ -856,7 +898,7 @@ func _update_controls() -> void:
 	if _track_label == null:
 		return
 	_track_label.text = track.name if track else "-"
-	_laps_label.text = "%d laps" % laps
+	_laps_label.text = _laps_text()
 	_start_button.text = "Stop race" if state == State.COUNTDOWN or state == State.RACE else "Start race"
 	if mode == "single":
 		_start_button.text = "Restart"
