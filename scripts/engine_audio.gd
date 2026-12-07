@@ -38,6 +38,10 @@ func _ensure_bus() -> void:
 		hs.cutoff_hz = 2500.0
 		hs.gain = db_to_linear(-9.0)
 		AudioServer.add_bus_effect(idx, hs)
+		var bass := AudioEffectLowShelfFilter.new()   # more body
+		bass.cutoff_hz = 160.0
+		bass.gain = db_to_linear(6.0)
+		AudioServer.add_bus_effect(idx, bass)
 	_shelf = AudioServer.get_bus_effect(idx, 0) as AudioEffectHighShelfFilter
 
 
@@ -142,7 +146,7 @@ func _update_turbo(dt: float, car: DriftCar) -> void:
 	var want := car.throttle * clampf((car.rpm - car.redline * 0.4) / (car.redline * 0.35), 0.0, 1.0)
 	var rate := 1.6 if want > _boost else 7.0
 	_boost = lerpf(_boost, want, 1.0 - exp(-rate * dt))
-	_whistle.volume_db = linear_to_db(maxf(car.turbo * 0.1 * pow(_boost, 1.5), 0.0001))
+	_whistle.volume_db = linear_to_db(maxf(car.turbo * 0.035 * pow(_boost, 1.5), 0.0001))   # subtle: under the engine
 	_whistle.pitch_scale = 0.55 + 0.45 * _boost
 	if car.throttle > 0.6:
 		_bov_ready = true

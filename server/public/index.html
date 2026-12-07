@@ -476,7 +476,8 @@ const EngineSound = {
     const ac = this.ac, info = this.info;
     this.master = ac.createGain(); this.master.gain.value = 0;
     this.tone = ac.createBiquadFilter(); this.tone.type = 'highshelf'; this.tone.frequency.value = 2500; this.tone.gain.value = -9;
-    this.master.connect(this.tone); this.tone.connect(ac.destination);
+    this.bass = ac.createBiquadFilter(); this.bass.type = 'lowshelf'; this.bass.frequency.value = 160; this.bass.gain.value = 6;   // more body
+    this.master.connect(this.bass); this.bass.connect(this.tone); this.tone.connect(ac.destination);
     const layer = e => {
       const src = ac.createBufferSource(), g = ac.createGain();
       src.buffer = this.bufs[e.file]; src.loop = true; g.gain.value = 0;
@@ -531,7 +532,7 @@ const EngineSound = {
     if (!this.turbo || !level) return;
     const want = throttle * Math.max(0, Math.min(1, (rpm - S.redline * 0.4) / (S.redline * 0.35)));
     this.boost += (want - this.boost) * (1 - Math.exp(-(want > this.boost ? 1.6 : 7) * dt));
-    this.turbo.g.gain.setTargetAtTime(level * 0.1 * Math.pow(this.boost, 1.5), t, 0.04);
+    this.turbo.g.gain.setTargetAtTime(level * 0.035 * Math.pow(this.boost, 1.5), t, 0.04);   // subtle: under the engine
     this.turbo.src.playbackRate.setTargetAtTime(0.55 + 0.45 * this.boost, t, 0.05);
     if (throttle > 0.6) this.bovReady = true;
     if (this.bovReady && throttle < 0.25 && this.boost > 0.4) {
@@ -545,7 +546,7 @@ const EngineSound = {
   treble(x, load) { return -9 + 9 * Math.pow(x, 1.4) * (0.7 + 0.3 * load); },   // dB above 2.5 kHz: -9 at idle, 0 at the redline
   stop() {
     this.token = null;
-    if (this.tone) { try { this.tone.disconnect(); } catch (e) {} this.tone = null; }
+    if (this.tone) { try { this.tone.disconnect(); this.bass.disconnect(); } catch (e) {} this.tone = null; }
     if (this.turbo) { try { this.turbo.src.stop(); this.turbo.g.disconnect(); } catch (e) {} this.turbo = null; }
     if (this.sets) for (const set of Object.values(this.sets)) for (const L of set) { try { L.src.stop(); } catch (e) {} }
     if (this.master) { try { this.master.disconnect(); } catch (e) {} }
