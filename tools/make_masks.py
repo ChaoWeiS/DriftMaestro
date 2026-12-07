@@ -43,7 +43,18 @@ blur = canvas.filter(ImageFilter.GaussianBlur(10))
 shadow = Image.merge('RGBA', [Image.new('L', blur.size, 0)] * 3 + [blur.point(lambda v: int(v * 0.55))])
 shadow.save(os.path.join(d, 'shadow.png'))
 
+# normal map from render_sprites.py: Blender's camera space counts "towards the camera" as -z;
+# flip blue once so it reads the usual way (blue = facing up)
 meta_path = os.path.join(d, 'car.json')
+_meta = json.load(open(meta_path))
+npath = os.path.join(d, 'normal.png')
+if os.path.exists(npath) and not _meta.get('normal_map'):
+    n = np.asarray(Image.open(npath).convert('RGBA')).copy()
+    n[..., 2] = 255 - n[..., 2]
+    Image.fromarray(n).save(npath)
+    _meta['normal_map'] = 'x forward (image right), y = car left (image up), z up; colour = n*0.5+0.5'
+    json.dump(_meta, open(meta_path, 'w'), indent=2)
+
 meta = json.load(open(meta_path))
 meta['paint_luma'] = round(paint_luma, 4)
 meta['paint_coverage'] = round(float((mask > 0.5).sum() / max((alpha > 0.5).sum(), 1)), 3)

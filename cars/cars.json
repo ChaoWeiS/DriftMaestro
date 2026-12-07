@@ -173,5 +173,12 @@
     "drive": "awd"
    }
   }
+ ],
+ "bodies": [
+  {
+   "id": "gt",
+   "name": "GT",
+   "blurb": "Low, wide sports coupe."
+  }
  ]
 }

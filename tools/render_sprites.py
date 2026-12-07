@@ -96,6 +96,35 @@ def shoot(objs, path, margin=0.15):
 
 body_size = shoot(body_parts, os.path.join(out, 'body.png'))
 
+# normal map of the body, same framing: which way each bit of surface faces, so the game can
+# light the car from a fixed sun as it turns (and tilt the light for body roll).
+# Image space: red = towards the front (image right), green = towards the car's left (image up),
+# blue = straight up at the camera. Colour = normal * 0.5 + 0.5, no colour management.
+nm = bpy.data.materials.new('normal_out'); nm.use_nodes = True
+nt = nm.node_tree; nt.nodes.clear()
+geo = nt.nodes.new('ShaderNodeNewGeometry')
+vt = nt.nodes.new('ShaderNodeVectorTransform'); vt.vector_type = 'NORMAL'
+vt.convert_from = 'WORLD'; vt.convert_to = 'CAMERA'
+mul = nt.nodes.new('ShaderNodeVectorMath'); mul.operation = 'MULTIPLY_ADD'
+mul.inputs[1].default_value = (0.5, 0.5, 0.5); mul.inputs[2].default_value = (0.5, 0.5, 0.5)
+em = nt.nodes.new('ShaderNodeEmission'); em.inputs['Strength'].default_value = 1.0
+outn = nt.nodes.new('ShaderNodeOutputMaterial')
+nt.links.new(geo.outputs['Normal'], vt.inputs['Vector'])
+nt.links.new(vt.outputs['Vector'], mul.inputs[0])
+nt.links.new(mul.outputs['Vector'], em.inputs['Color'])
+nt.links.new(em.outputs['Emission'], outn.inputs['Surface'])
+bpy.context.view_layer.material_override = nm
+saved_samples, saved_denoise = sc.cycles.samples, sc.cycles.use_denoising
+sc.cycles.samples = 8; sc.cycles.use_denoising = False
+sc.render.dither_intensity = 0.0
+sc.view_settings.look = 'None'
+saved_vt = sc.view_settings.view_transform
+sc.view_settings.view_transform = 'Raw'          # store the numbers exactly, no display curve
+shoot(body_parts, os.path.join(out, 'normal.png'))
+sc.view_settings.view_transform = saved_vt
+bpy.context.view_layer.material_override = None
+sc.cycles.samples, sc.cycles.use_denoising = saved_samples, saved_denoise
+
 # one wheel: a clean procedural tyre + rim matched to the model wheel's size,
 # so the visible edge is perfectly straight (AI-made rims have wobbly lips)
 wl = wheels['Wheel_FL']

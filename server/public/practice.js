@@ -395,9 +395,9 @@ class PracticeRace {
   }
   sliding() { return (this.car.drifting || false) && this.car.speed > 4; }
   // what the dashboard needs, in the same shape the TV sends
-  worldEntry(colour) {
+  worldEntry(colour, body) {
     const c = this.car;
-    return ['me', c.x, c.y, c.r, c.vx, c.vy, -c.yaw, c.steer / PracticeRace.TUNE.maxSteer, colour, this.sliding() ? 1 : 0];
+    return ['me', c.x, c.y, c.r, c.vx, c.vy, -c.yaw, c.steer / PracticeRace.TUNE.maxSteer, colour, this.sliding() ? 1 : 0, body || 'gt'];
   }
   feedback() {
     const c = this.car;

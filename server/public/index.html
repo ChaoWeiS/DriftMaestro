@@ -118,6 +118,11 @@
   #tReset { padding: 9px 14px; border-radius: 10px; font: inherit; font-size: 14px; }
   #garage #modes { width: 100%; }
   #garage #modes button { padding: 22px 12px; }
+  #bodyRow { width: 100%; }
+  #bodies { display: flex; gap: 8px; overflow-x: auto; padding: 6px 0; }
+  #bodies button { flex: 0 0 96px; height: 70px; border-radius: 12px; border: 2px solid #2a2f3a; background: var(--panel); padding: 4px; }
+  #bodies button.on { border-color: var(--paint); background: #262214; }
+  #bodies img { width: 100%; height: 100%; object-fit: contain; }
   #carTypes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; }
   #carTypes button { padding: 10px 6px; border-radius: 14px; border: 2px solid #2a2f3a; background: var(--panel); color: var(--text);
     font: inherit; display: flex; flex-direction: column; align-items: center; gap: 6px; }
@@ -244,6 +249,7 @@
   </div>
   <div id="gCar" class="gStep" hidden>
     <h2>Your car</h2>
+    <div id="bodyRow" hidden><div class="tHead"><b>Body</b><span id="bodyName"></span></div><div id="bodies"></div></div>
     <div id="carTypes"></div>
     <div id="tunePanel">
       <div class="tRow"><div class="tHead"><b>Drive</b><span id="tvDrive"></span></div>
@@ -346,6 +352,7 @@ let mode = localStorage.getItem('dm_mode') === 'tilt' ? 'tilt' : 'wheel';   // '
 let carsData = null;
 const carsReady = fetch('/cars/cars.json').then(r => r.json()).then(d => { carsData = d; }).catch(() => {});
 let carId = localStorage.getItem('dm_car') || 'street';
+let bodyId = localStorage.getItem('dm_body') || 'gt';   // the look: separate from the handling (car type)
 let tune = null;                       // this car's sliders, 0..1
 let mySpec = CarModel.resolve(null, 'street', {});
 let garageGo = null, garageFrom = null, garageSkipControls = false;
@@ -357,6 +364,9 @@ async function openGarage(fromEl, goLabel, onGo, skipControls) {
   $('garageGo').textContent = goLabel;
   await carsReady;
   if (!CarModel.type(carsData, carId).id) carId = 'street';
+  const bodies = (carsData && carsData.bodies) || [];
+  if (!bodies.some(b => b.id === bodyId)) bodyId = (bodies[0] || { id: 'gt' }).id;
+  drawBodies();
   fromEl.classList.add('hidden'); $('garage').classList.remove('hidden');
   showGarageStep(skipControls ? 'car' : 'controls');
 }
@@ -372,6 +382,21 @@ for (const b of document.querySelectorAll('#garage [data-back]')) b.onclick = ()
   else closeGarage(garageFrom);
 };
 $('gNext').onclick = () => showGarageStep('car');
+// body picker: shown once there's more than one body to choose from
+function drawBodies() {
+  const bodies = (carsData && carsData.bodies) || [], box = $('bodies');
+  $('bodyRow').hidden = bodies.length < 2;
+  box.innerHTML = '';
+  for (const b of bodies) {
+    const el = document.createElement('button');
+    el.className = b.id === bodyId ? 'on' : '';
+    el.innerHTML = `<img src="/car/${b.id}/body.png" alt="${b.name}">`;
+    el.onclick = () => { bodyId = b.id; localStorage.setItem('dm_body', bodyId); drawBodies(); pickCar(carId); };
+    box.appendChild(el);
+  }
+  const cur = bodies.find(b => b.id === bodyId);
+  $('bodyName').textContent = cur ? cur.name : '';
+}
 function pickCar(id) {
   carId = id; localStorage.setItem('dm_car', id);
   tune = Object.assign(defaultTune(id), savedTune(id) || {});
@@ -413,7 +438,7 @@ function tuneChanged() {
   drawDyno(perf);
 }
 // the car picture on the cards: the TV's body sprite in your colour
-function paintedBodyURL() { return '/car/body.png'; }
+function paintedBodyURL() { return `/car/${bodyId}/body.png`; }
 
 const GEAR_COLOURS = ['#22d3f5', '#3be0c0', '#ffcc33', '#ff8a2a', '#ff3b30', '#ff4d8d'];
 function drawDyno(perf) {
@@ -997,7 +1022,7 @@ function startPractice(data) {
 function practiceFrame(dt) {
   if (calibStep >= 0) return;                           // hold still while calibrating
   practice.update(dt, { s: shownSteer, k: input.k, g: input.g, b: input.b, h: input.h });
-  onWorld([practice.worldEntry('ffc21a')]);
+  onWorld([practice.worldEntry('ffc21a', bodyId)]);
   fb = practice.feedback(); carSteer = fb.a;
   onFeedback();
   if (practice.state === 3 && !practiceShownEnd) {
@@ -1021,7 +1046,7 @@ $('status').addEventListener('click', e => {
 function connect() {
   $('err').textContent = 'Connecting…';
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', room: roomCode, name: myName, car: carId, tune }));
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', room: roomCode, name: myName, car: carId, tune: Object.assign({}, tune, { body: bodyId }) }));
   ws.onmessage = ev => {
     let m; try { m = JSON.parse(ev.data); } catch { return; }
     switch (m.t) {
@@ -1212,48 +1237,109 @@ const VIEW_SLOW = 30, VIEW_FAST = 75, FAST_MS = 50;   // metres, metres, m/s (18
 const CAR_Y_SLOW = 0.70, CAR_Y_FAST = 0.86;   // fraction of the view height: lower = more road ahead
 let viewMetres = VIEW_SLOW, carY = CAR_Y_SLOW;
 const view = $('view'), ctx = view.getContext('2d');
-const img = name => { const i = new Image(); i.src = '/car/' + name; return i; };
-const bodyImg = img('body.png'), maskImg = img('paint_mask.png'), wheelImg = img('wheel.png'), shadowImg = img('shadow.png');
-const PPM = 128, PAINT_LUMA = 0.7595;
+// Car bodies: each a folder /car/<id>/ (made by tools/add_car.sh): body, paint mask, wheel,
+// shadow, normal map and car.json (pixels per metre, paint brightness, wheel positions).
+const SUN = [-0.5, -0.42, 0.76];                   // same sun as the TV (x right, y down, z up)
+const LIGHT_STEPS = 32;                            // lighting worked out for this many sun angles
+const bodyArt = new Map();
+function getArt(id) {
+  id = id || 'gt';
+  let a = bodyArt.get(id);
+  if (a) return a;
+  const img = n => { const i = new Image(); i.src = `/car/${id}/${n}`; return i; };
+  a = { id, body: img('body.png'), mask: img('paint_mask.png'), wheel: img('wheel.png'), shadow: img('shadow.png'),
+    normal: img('normal.png'), ppm: 128, luma: 0.7595, wheels: [[1.3016, -0.8055], [1.3016, 0.8055], [-1.0947, -0.8055], [-1.0947, 0.8055]],
+    painted: new Map(), light: [], normalData: null };
+  fetch(`/car/${id}/car.json`).then(r => r.json()).then(m => {
+    a.ppm = m.pixels_per_metre || 128; a.luma = m.paint_luma || 0.76;
+    const w = m.wheel_offsets_m || {};
+    if (w.Wheel_FL) a.wheels = ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'].map(k => w[k]);
+  }).catch(() => {});
+  bodyArt.set(id, a);
+  return a;
+}
+const PPM = 128;                                   // the standard body's scale (sizes below)
 const WHEELS = [[1.3016, -0.8055], [1.3016, 0.8055], [-1.0947, -0.8055], [-1.0947, 0.8055]];
 const SPREAD = 0.075;
 let arena = null;                         // track geometry for drawing (see setTrack)
 let trackName = '';
 const cars = new Map();                   // id -> latest state + smoothed display pose
-const painted = new Map();                // colour hex -> tinted body canvas
 let camAngle = null, camX = 0, camY = 0;
 
 function setPaint(hex) {
   paint = hex || paint;
   document.documentElement.style.setProperty('--paint', paint);
 }
-function paintedBody(hex) {
-  if (painted.has(hex)) return painted.get(hex);
-  if (!bodyImg.complete || !maskImg.complete || !bodyImg.naturalWidth) return null;
-  const w = bodyImg.naturalWidth, h = bodyImg.naturalHeight;
+// the body in a colour: the paint mask's area recoloured, keeping the original shading
+function paintedBody(art, hex) {
+  if (art.painted.has(hex)) return art.painted.get(hex);
+  const { body, mask: maskImg } = art;
+  if (!body.complete || !maskImg.complete || !body.naturalWidth) return null;
+  const w = body.naturalWidth, h = body.naturalHeight;
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const x = c.getContext('2d');
   x.drawImage(maskImg, 0, 0); const mask = x.getImageData(0, 0, w, h).data;
-  x.clearRect(0, 0, w, h); x.drawImage(bodyImg, 0, 0);
+  x.clearRect(0, 0, w, h); x.drawImage(body, 0, 0);
   const d = x.getImageData(0, 0, w, h), p = d.data;
   const col = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
   for (let i = 0; i < p.length; i += 4) {
     const m = mask[i] / 255; if (m <= 0) continue;
-    const l = (0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]) / 255 / PAINT_LUMA;
+    const l = (0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]) / 255 / art.luma;
     for (let k = 0; k < 3; k++) p[i + k] = p[i + k] * (1 - m) + Math.min(255, col[k] * l * 255) * m;
   }
   x.putImageData(d, 0, 0);
-  painted.set(hex, c);
+  art.painted.set(hex, c);
   return c;
+}
+// Lighting for one sun angle (in the car's own frame), as the TV shader does it: a darkening
+// layer (multiplied over the body) and a brightening one (added), at half size to save memory.
+function lightLayers(art, step) {
+  if (art.light[step]) return art.light[step];
+  const nimg = art.normal;
+  if (!nimg.complete || !nimg.naturalWidth || !art.mask.complete) return null;
+  const w = Math.ceil(nimg.naturalWidth / 2), h = Math.ceil(nimg.naturalHeight / 2);
+  if (!art.normalData) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d'); x.drawImage(nimg, 0, 0, w, h);
+    const nd = x.getImageData(0, 0, w, h).data;
+    x.clearRect(0, 0, w, h); x.drawImage(art.mask, 0, 0, w, h);
+    const md = x.getImageData(0, 0, w, h).data;
+    x.clearRect(0, 0, w, h); x.drawImage(art.body, 0, 0, w, h);
+    const ad = x.getImageData(0, 0, w, h).data;
+    art.normalData = { nd, md, ad, w, h };
+  }
+  const { nd, md, ad } = art.normalData;
+  const ang = step / LIGHT_STEPS * Math.PI * 2, hz = Math.hypot(SUN[0], SUN[1]);
+  let L = [Math.cos(ang) * hz, Math.sin(ang) * hz, SUN[2]];
+  const ll = Math.hypot(...L); L = L.map(v => v / ll);
+  const hv = [L[0], L[1], L[2] + 1], hl = Math.hypot(...hv), H = hv.map(v => v / hl);
+  const norm = 0.5 + 0.82 * L[2];
+  const mk = () => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  const dark = mk(), bright = mk(), dx = dark.getContext('2d'), bx = bright.getContext('2d');
+  const di = dx.createImageData(w, h), bi = bx.createImageData(w, h);
+  for (let i = 0; i < nd.length; i += 4) {
+    const a = ad[i + 3]; if (!a) continue;
+    let nx = nd[i] / 127.5 - 1, ny = -(nd[i + 1] / 127.5 - 1), nz = nd[i + 2] / 127.5 - 1;
+    const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
+    const lam = Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]);
+    const shade = (0.5 + 0.82 * lam) / norm;
+    const spec = Math.pow(Math.max(0, nx * H[0] + ny * H[1] + nz * H[2]), 48) * (0.18 + 0.42 * md[i] / 255);
+    const dv = Math.min(1, shade) * 255;
+    di.data[i] = di.data[i + 1] = di.data[i + 2] = dv; di.data[i + 3] = a;
+    const bv = Math.min(1, Math.max(0, shade - 1) * 0.5 + spec) * 255;
+    bi.data[i] = bi.data[i + 1] = bi.data[i + 2] = bv; bi.data[i + 3] = a;
+  }
+  dx.putImageData(di, 0, 0); bx.putImageData(bi, 0, 0);
+  return (art.light[step] = { dark, bright });
 }
 
 function onWorld(list) {
   const now = performance.now(), seen = new Set();
-  for (const [id, x, y, r, vx, vy, w, a, col, sliding] of list) {
+  for (const [id, x, y, r, vx, vy, w, a, col, sliding, body] of list) {
     seen.add(id);
     let o = cars.get(id);
     if (!o) { o = { dx: x, dy: y, dr: r }; cars.set(id, o); }
-    Object.assign(o, { x, y, r, vx, vy, w, a, col, sliding, t: now });
+    Object.assign(o, { x, y, r, vx, vy, w, a, col, sliding, body: body || 'gt', t: now });
   }
   for (const id of [...cars.keys()]) if (!seen.has(id)) cars.delete(id);
 }
@@ -1708,23 +1794,41 @@ function drawSmoke(dt) {
 }
 
 function drawCar(o, isMe) {
-  const body = paintedBody(o.col || 'ffc21a');
-  if (!body || !wheelImg.complete) return;
+  const art = getArt(o.body);
+  const body = paintedBody(art, o.col || 'ffc21a');
+  if (!body || !art.wheel.complete) return;
+  const ppm = art.ppm;
   ctx.save();
   ctx.translate(o.dx, o.dy);
+  // shadow: away from the sun, whichever way the car points
+  if (art.shadow.complete) {
+    const sx = -SUN[0] * 0.55, sy = -SUN[1] * 0.55;
+    ctx.save(); ctx.translate(sx, sy); ctx.rotate(o.dr); ctx.scale(1 / ppm, 1 / ppm);
+    ctx.drawImage(art.shadow, -art.shadow.naturalWidth / 2, -art.shadow.naturalHeight / 2);
+    ctx.restore();
+  }
   ctx.rotate(o.dr);
-  ctx.scale(1 / PPM, 1 / PPM);
-  if (shadowImg.complete) ctx.drawImage(shadowImg, -shadowImg.naturalWidth / 2 + 32, -shadowImg.naturalHeight / 2 + 45);
+  ctx.scale(1 / ppm, 1 / ppm);
   const steer = -(o.a || 0) * MAX_STEER_DEG * Math.PI / 180;
-  WHEELS.forEach(([x, y], i) => {
+  art.wheels.forEach(([x, y], i) => {
     ctx.save();
-    ctx.translate(x * PPM, (y + Math.sign(y) * SPREAD) * PPM);
+    ctx.translate(x * ppm, (y + Math.sign(y) * SPREAD) * ppm);
     if (i < 2) ctx.rotate(steer);
     if (y > 0) ctx.scale(1, -1);   // rim edge faces outward on both sides
-    ctx.drawImage(wheelImg, -wheelImg.naturalWidth / 2, -wheelImg.naturalHeight / 2);
+    ctx.drawImage(art.wheel, -art.wheel.naturalWidth / 2, -art.wheel.naturalHeight / 2);
     ctx.restore();
   });
-  ctx.drawImage(body, -body.width / 2, -body.height / 2);
+  const bw = body.width, bh = body.height;
+  ctx.drawImage(body, -bw / 2, -bh / 2);
+  // light from the fixed sun: work out its angle in the car's frame, pick that lighting
+  const sa = Math.atan2(SUN[1], SUN[0]) - o.dr;
+  const step = ((Math.round(sa / (Math.PI * 2) * LIGHT_STEPS) % LIGHT_STEPS) + LIGHT_STEPS) % LIGHT_STEPS;
+  const lit = lightLayers(art, step);
+  if (lit) {
+    ctx.globalCompositeOperation = 'multiply'; ctx.drawImage(lit.dark, -bw / 2, -bh / 2, bw, bh);
+    ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(lit.bright, -bw / 2, -bh / 2, bw, bh);
+    ctx.globalCompositeOperation = 'source-over';
+  }
   ctx.restore();
 }
 

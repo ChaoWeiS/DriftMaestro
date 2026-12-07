@@ -260,6 +260,7 @@ func _send_world() -> void:
 			snappedf(car.steer_angle / deg_to_rad(car.max_steer_deg), 0.01),
 			car.paint_color.to_html(false),
 			1 if car.is_sliding() else 0,
+			car.body_id,
 		])
 	_send({"t": "w", "c": cars})
 

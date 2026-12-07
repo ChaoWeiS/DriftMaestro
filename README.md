@@ -238,3 +238,16 @@ The body is rendered from straight above with matte materials, so its lighting l
 - The car model (types, gearbox, torque curve, tuning ranges) lives in `cars/cars.json`, shared by the TV (`scripts/car.gd`) and phone practice (`server/public/practice.js`).
 - **Engine sound:** loops cut from a real dyno recording (`assets/audio/source/dyno_turbo.mp3`) by `tools/make_engine_from_recording.py`, pitched to the engine speed and crossfaded, smooth at low revs and raspy near the redline. The phone plays its own car; the TV plays it in keyboard/gamepad single player. Mute from the phone's ☰ menu.
 - **Rev counter:** bottom-right on the phone, and on the TV in single player. Font: Exo 2 (SIL OFL).
+
+## Car bodies (the look)
+
+Bodies are separate from handling: any body can be a Street, Drifter or Racer. Each body is a folder
+`assets/sprites/cars/<id>/` made from a 3D model by:
+
+    tools/add_car.sh model.glb <id> "<Name>" [paint-hue-range] ["<blurb>"]
+
+The model needs metres, the front facing Blender -Y, up +Z, and wheel objects named Wheel_FL/FR/RL/RR.
+The script renders the body, wheel, paint mask, shadow and a normal map. The TV lights each car from a
+fixed sun with the normal map (highlights stay put as the car turns), and leans the body in corners,
+dives it under braking and squats it on power; the phone uses the same lighting. With two or more
+bodies the phone garage shows a body picker.

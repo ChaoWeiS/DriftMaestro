@@ -17,18 +17,40 @@ signal drift_scored(points: float)
 
 const METRE := 32.0
 
-const BODY_TEX := preload("res://assets/sprites/car/body.png")
-const WHEEL_TEX := preload("res://assets/sprites/car/wheel.png")
-const MASK_TEX := preload("res://assets/sprites/car/paint_mask.png")
-const SHADOW_TEX := preload("res://assets/sprites/car/shadow.png")
 const PAINT_SHADER := preload("res://shaders/car_paint.gdshader")
-const SPRITE_PPM := 128.0     ## pixels per metre the sprites were rendered at (car.json)
-const PAINT_LUMA := 0.7595    ## car.json paint_luma
-## wheel centres in metres (x forward, y to the car's right), from car.json
-const WHEEL_POS := {
-	"FL": Vector2(1.3016, -0.8055), "FR": Vector2(1.3016, 0.8055),
-	"RL": Vector2(-1.0947, -0.8055), "RR": Vector2(-1.0947, 0.8055),
-}
+const BODIES_DIR := "res://assets/sprites/cars/"
+const DEFAULT_BODY := "gt"
+## The sun, for lighting the body (x right, y down the screen, z up): high in the top left.
+const SUN := Vector3(-0.5, -0.42, 0.76)
+
+## Car bodies: each a folder under assets/sprites/cars/ made by tools/add_car.sh
+## (body, wheel, paint mask, shadow, normal map, car.json with sizes and wheel positions).
+static var _bodies := {}
+
+static func body_data(id: String) -> Dictionary:
+	if _bodies.has(id):
+		return _bodies[id]
+	var dir := BODIES_DIR + id + "/"
+	var f := FileAccess.open(dir + "car.json", FileAccess.READ)
+	if f == null:
+		return body_data(DEFAULT_BODY) if id != DEFAULT_BODY else {}
+	var meta = JSON.parse_string(f.get_as_text())
+	if typeof(meta) != TYPE_DICTIONARY:
+		meta = {}
+	var wheels := {}
+	var offs: Dictionary = meta.get("wheel_offsets_m", {})
+	for k: String in ["FL", "FR", "RL", "RR"]:
+		var o = offs.get("Wheel_" + k, [0, 0])
+		wheels[k] = Vector2(float(o[0]), float(o[1]))
+	var d := {
+		"body": load(dir + "body.png"), "wheel": load(dir + "wheel.png"),
+		"mask": load(dir + "paint_mask.png"), "shadow": load(dir + "shadow.png"),
+		"normal": load(dir + "normal.png") if ResourceLoader.exists(dir + "normal.png") else null,
+		"ppm": float(meta.get("pixels_per_metre", 128)), "luma": float(meta.get("paint_luma", 0.76)),
+		"wheels": wheels,
+	}
+	_bodies[id] = d
+	return d
 
 # ---------------------------------------------------------------- inputs
 ## Steering wheel position, -1 (full right) .. +1 (full left).
@@ -125,7 +147,15 @@ var rpm := 900.0                       ## what the rev counter and engine sound 
 var _shift_left := 0.0
 var _tuned := false
 
+var body_id := DEFAULT_BODY
 var _wheels := {}
+var _visuals: Array[Node] = []     # everything _build_visuals made (rebuilt when the body changes)
+var _body_sprite: Sprite2D
+var _shadow: Sprite2D
+var _shadow_base := Vector2.ZERO
+var _roll := 0.0                   ## body lean (rad): + = leaning to the car's right
+var _pitch := 0.0                  ## + = nose down (braking)
+var _prev_v_long := 0.0
 var _body_mat: ShaderMaterial
 var _smoke: Array[CPUParticles2D] = []
 var _skid_layer: Node2D
@@ -203,6 +233,11 @@ func apply_tune(type_id: String, p_tune: Dictionary) -> void:
 	if p_tune.has("drive") and drivetrains.has(String(p_tune.drive)):
 		tune["drive"] = String(p_tune.drive)
 	drive = String(tune.get("drive", "rwd"))
+	var want_body := String(p_tune.get("body", body_id))
+	if want_body != body_id and not body_data(want_body).is_empty():
+		body_id = want_body
+		if not _visuals.is_empty():
+			_build_visuals()
 	var dt: Dictionary = drivetrains.get(drive, {})
 	drive_traction = float(dt.get("traction", 1.0))
 	power_over_throttle = float(dt.get("power_over_throttle", 0.85))
@@ -428,6 +463,14 @@ func step(dt: float) -> void:
 
 	# velocity stays put in world space; the body rotates under it
 	velocity = fwd * v_long + right * v_lat
+
+	# body movement for the lighting: lean out of the turn, dive under braking, squat on power
+	var lat_g := v_long * yaw_rate                      # + = turning left
+	var long_g := (v_long - _prev_v_long) / maxf(dt, 0.0001)
+	_prev_v_long = v_long
+	var k := 1.0 - exp(-6.0 * dt)
+	_roll = lerpf(_roll, clampf(lat_g * 0.007, -0.1, 0.1), k)
+	_pitch = lerpf(_pitch, clampf(-long_g * 0.008, -0.07, 0.08), k)
 	rotation -= yaw_rate * dt          # + yaw = left = counter-clockwise on screen
 	position += velocity * METRE * dt
 
@@ -442,22 +485,31 @@ func step(dt: float) -> void:
 
 # ---------------------------------------------------------------- visuals
 func _build_visuals() -> void:
-	var s := METRE / SPRITE_PPM
+	for v in _visuals:                 # a different body: start again
+		v.queue_free()
+	_visuals.clear()
+	_wheels.clear()
+	_smoke.clear()
+	var art := body_data(body_id)
+	var s := METRE / float(art.ppm)
 	var shadow := Sprite2D.new()
-	shadow.texture = SHADOW_TEX
+	shadow.texture = art.shadow
 	shadow.scale = Vector2(s, s)
-	shadow.position = Vector2(0.25, 0.35) * METRE
 	add_child(shadow)
+	_visuals.append(shadow)
+	_shadow = shadow
 
-	for key in WHEEL_POS:
+	var wheel_pos: Dictionary = art.wheels
+	for key in wheel_pos:
 		var w := Sprite2D.new()
-		w.texture = WHEEL_TEX
+		w.texture = art.wheel
 		w.scale = Vector2(s, s)
-		var p: Vector2 = WHEEL_POS[key]
+		var p: Vector2 = wheel_pos[key]
 		p.y += wheel_spread * signf(p.y)
 		w.position = p * METRE
 		w.flip_v = p.y > 0.0   # rim edge faces outward on both sides
 		add_child(w)
+		_visuals.append(w)
 		_wheels[key] = w
 
 	for key in ["RL", "RR"]:
@@ -488,18 +540,47 @@ func _build_visuals() -> void:
 		smoke.color_ramp = fade
 		smoke.show_behind_parent = true
 		add_child(smoke)
+		_visuals.append(smoke)
 		_smoke.append(smoke)
 
 	var body := Sprite2D.new()
-	body.texture = BODY_TEX
+	body.texture = art.body
 	body.scale = Vector2(s, s)
 	_body_mat = ShaderMaterial.new()
 	_body_mat.shader = PAINT_SHADER
-	_body_mat.set_shader_parameter("paint_mask", MASK_TEX)
-	_body_mat.set_shader_parameter("paint_luma", PAINT_LUMA)
+	_body_mat.set_shader_parameter("paint_mask", art.mask)
+	_body_mat.set_shader_parameter("paint_luma", art.luma)
 	_body_mat.set_shader_parameter("paint_color", paint_color)
+	if art.normal:
+		_body_mat.set_shader_parameter("normal_map", art.normal)
+	_body_mat.set_shader_parameter("use_normals", 1.0 if art.normal else 0.0)
 	body.material = _body_mat
 	add_child(body)
+	_visuals.append(body)
+	_body_sprite = body
+	_update_light()
+
+
+## Lighting and body movement: the sun turned into the car's own frame and tilted by the
+## body's lean (cornering) and pitch (braking / accelerating); the shadow falls away from the sun.
+func _update_light() -> void:
+	if _body_mat == null:
+		return
+	var sun2 := Vector2(SUN.x, SUN.y).rotated(-rotation)
+	var l := Vector3(sun2.x, sun2.y, SUN.z)
+	# the body's tilt, applied to the light the opposite way
+	var cr := cos(_roll)
+	var sr := sin(_roll)
+	l = Vector3(l.x, l.y * cr - l.z * sr, l.y * sr + l.z * cr)
+	var cp := cos(_pitch)
+	var sp := sin(_pitch)
+	l = Vector3(l.x * cp - l.z * sp, l.y, l.x * sp + l.z * cp)
+	_body_mat.set_shader_parameter("sun_local", l)
+	# shadow: away from the sun, shifted a little more by the lean and pitch
+	var away := Vector2(-SUN.x, -SUN.y).normalized() * 0.42
+	_shadow.position = (away.rotated(-rotation) + Vector2(-_pitch, _roll) * 1.4) * METRE
+	# the body itself shifts a touch towards the side it leans to
+	_body_sprite.position = Vector2(-_pitch, _roll) * 0.5 * METRE
 
 
 static var _puff: Texture2D
@@ -522,6 +603,7 @@ static func _puff_texture() -> Texture2D:
 
 
 func _update_visuals() -> void:
+	_update_light()
 	_wheels["FL"].rotation = -steer_angle
 	_wheels["FR"].rotation = -steer_angle
 	var sliding := is_sliding()

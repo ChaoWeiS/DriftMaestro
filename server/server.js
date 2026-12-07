@@ -56,7 +56,7 @@ const STATIC_DIRS = {
   '/tracks/': TRACKS,
   '/cars/': path.join(__dirname, '..', 'cars'),
   '/audio/': path.join(ASSETS, 'audio'),
-  '/car/': path.join(ASSETS, 'sprites', 'car'),
+  '/car/': path.join(ASSETS, 'sprites', 'cars'),      // /car/<body>/body.png ...
   '/ui/': path.join(ASSETS, 'ui'),
   '/': PUBLIC,
 };
@@ -227,6 +227,7 @@ wss.on('connection', (ws, req) => {
         ws.tune = {};
         for (const k of ['gearing', 'brakes', 'downforce']) if (typeof t[k] === 'number') ws.tune[k] = num(t[k], 0, 1);
         if (['rwd', 'fwd', 'awd'].includes(t.drive)) ws.tune.drive = t.drive;
+        if (/^[a-z0-9_]{1,24}$/.test(String(t.body || ''))) ws.tune.body = String(t.body);
         room.phones.set(id, ws);
         send(ws, { t: 'joined', id, code });
         send(room.host, { t: 'join', id, name, car: ws.car, tune: ws.tune });
