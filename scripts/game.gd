@@ -33,6 +33,7 @@ var track: Track
 var track_files: Array[String] = []
 var track_index := 0
 var laps := 3
+var walls_on := true                # TV toggle; only matters on tracks that have walls
 var state := State.LOBBY
 var state_time := 0.0               # seconds in the current state
 var race_time := 0.0
@@ -50,6 +51,7 @@ var _controls: HBoxContainer
 var _track_label: Label
 var _laps_label: Label
 var _start_button: Button
+var _walls_button: Button
 
 
 func _ready() -> void:
@@ -73,6 +75,7 @@ func load_track(file: String) -> void:
 
 func set_track(t: Track) -> void:
 	track = t
+	ground.walls = active_walls()
 	ground.set_track(t)
 	for c in skid_layer.get_children():
 		c.queue_free()
@@ -246,6 +249,9 @@ func _track_cars() -> void:
 			idx = track.nearest(pos)       # lost (far off on the grass): search everywhere
 			dist = track.distance_from_centre(pos, idx)
 		car.on_grass = dist > hw + 0.4
+		var wall := active_walls()
+		if wall > 0.0 and dist > wall - 1.0:
+			_hit_wall(car, pos, idx, wall - 1.0)
 		var prev: int = p.idx
 		p.idx = idx
 		if state != State.RACE or p.finish_pos != 0:
@@ -268,6 +274,31 @@ func _track_cars() -> void:
 				finishers.append(id)
 				p.finish_pos = finishers.size()
 				p.finish_time = race_time
+
+
+## Distance from the centreline to the walls in use (0 = no walls).
+func active_walls() -> float:
+	return track.wall_distance() if track and walls_on else 0.0
+
+
+func toggle_walls() -> void:
+	walls_on = not walls_on
+	ground.walls = active_walls()
+	ground.queue_redraw()
+	_update_controls()
+	track_changed.emit()      # phones redraw the track with/without walls
+
+
+## Keep a car inside the walls: push it back, bounce off a little, scrub speed.
+func _hit_wall(car: DriftCar, pos: Vector2, idx: int, limit: float) -> void:
+	var c := track.closest_on_centre(pos, idx)
+	var out := (pos - c).normalized()
+	car.position = (c + out * limit) * DriftCar.METRE
+	var v_out := car.velocity.dot(out)
+	if v_out > 0.0:
+		car.velocity -= out * v_out * 1.3          # bounce back 30%
+		car.velocity *= 0.9                        # scraping the wall
+		car.yaw_rate *= 0.6
 
 
 ## Race order: finishers first, then by laps done and distance round the lap.
@@ -505,6 +536,7 @@ func _build_controls() -> void:
 	_laps_label.add_theme_font_size_override("font_size", 22)
 	_controls.add_child(_laps_label)
 	_add_button("+", func(): _change_laps(1))
+	_walls_button = _add_button("Walls: on", func(): toggle_walls())
 	_start_button = _add_button("Start race", _on_start_pressed)
 	_add_button("Track editor", func(): $Editor.open(track))
 
@@ -541,3 +573,6 @@ func _update_controls() -> void:
 	_track_label.text = track.name if track else "-"
 	_laps_label.text = "%d laps" % laps
 	_start_button.text = "Stop race" if state == State.COUNTDOWN or state == State.RACE else "Start race"
+	var has_walls := track != null and track.walls > 0.0
+	_walls_button.disabled = not has_walls
+	_walls_button.text = ("Walls: on" if walls_on else "Walls: off") if has_walls else "No walls"

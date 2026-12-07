@@ -170,6 +170,7 @@ func _send_map(id: String = "") -> void:
 		"width": t.width,
 		"pts": t.compact_points(),
 		"marks": t.compact_markers(),
+		"walls": game.active_walls(),
 		"bounds": [b.position.x, b.position.y, b.size.x, b.size.y],
 	}
 	if id != "":

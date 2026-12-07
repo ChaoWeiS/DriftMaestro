@@ -1,6 +1,7 @@
 {
  "name": "Sweeper Ring",
- "width": 15,
+ "width": 19,
+ "walls": 6,
  "points": [
   [
    158.4,

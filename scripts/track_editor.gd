@@ -22,6 +22,8 @@ var _ui: CanvasLayer
 var _name: LineEdit
 var _width: HSlider
 var _width_label: Label
+var _walls: HSlider
+var _walls_label: Label
 var _stats: Label
 var _status: Label
 var _drag := -1
@@ -55,12 +57,15 @@ func open(from: Track) -> void:
 	_name.text = track.name
 	_width.set_value_no_signal(track.width)
 	_width_label.text = "%d m" % track.width
+	_walls.set_value_no_signal(track.walls)
+	_walls_label.text = _walls_text(track.walls)
 	_history.clear()
 	game.set_process(false)
 	game.cars_root.visible = false
 	game.skid_layer.visible = false
 	game.get_node("HUD").visible = false
 	game.ground.show_grid = false
+	game.ground.walls = track.wall_distance()
 	_cam.make_current()
 	_frame()
 	_refresh()
@@ -82,6 +87,7 @@ func close(apply: bool) -> void:
 		game.set_track(track)
 		game.track_index = maxi(0, game.track_files.find(track.path))
 	else:
+		game.ground.walls = game.active_walls()
 		game.ground.set_track(game.track)
 
 
@@ -300,6 +306,26 @@ func _build_ui() -> void:
 	_width_label = Label.new()
 	wrow.add_child(_width_label)
 
+	var wallrow := HBoxContainer.new()
+	box.add_child(wallrow)
+	var wal := Label.new()
+	wal.text = "Walls"
+	wallrow.add_child(wal)
+	_walls = HSlider.new()
+	_walls.min_value = 0
+	_walls.max_value = 20
+	_walls.step = 1
+	_walls.custom_minimum_size = Vector2(240, 0)
+	_walls.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_walls.value_changed.connect(func(v):
+		track.walls = v
+		_walls_label.text = _walls_text(v)
+		game.ground.walls = track.wall_distance()
+		_refresh())
+	wallrow.add_child(_walls)
+	_walls_label = Label.new()
+	wallrow.add_child(_walls_label)
+
 	_stats = Label.new()
 	_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_stats)
@@ -355,6 +381,10 @@ func _btn(parent: Control, text: String, cb: Callable) -> void:
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(cb)
 	parent.add_child(b)
+
+
+func _walls_text(v: float) -> String:
+	return "none" if v <= 0.0 else "%d m from edge" % v
 
 
 func _say(text: String) -> void:

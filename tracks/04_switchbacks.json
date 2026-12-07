@@ -1,6 +1,7 @@
 {
  "name": "Switchbacks",
- "width": 13,
+ "width": 16,
+ "walls": 5,
  "points": [
   [
    0,

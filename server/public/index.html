@@ -70,7 +70,7 @@
   .pedal { position: relative; border-radius: 16px; background: #1d2027; border: 2px solid #2b303a; overflow: hidden; }
   .pedal img { position: absolute; left: 10%; width: 80%; top: 8%; height: 66%; object-fit: contain;
     transform-origin: 50% 0; will-change: transform; filter: drop-shadow(0 4px 6px #000); pointer-events: none; }
-  .pedal .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; opacity: .28; pointer-events: none; }
+  .pedal .fill { position: absolute; left: 0; right: 0; top: 0; height: 0; opacity: .28; pointer-events: none; }
   #gas .fill { background: #3ad16b; } #brake .fill { background: #e8453c; }
   .pedal label { position: absolute; bottom: 8px; left: 0; right: 0; text-align: center; font-size: 12px; color: var(--dim); }
 </style>
@@ -294,7 +294,7 @@ function drawPedals() {
   for (const [id, key] of [['gas', 'g'], ['brake', 'b']]) {
     const v = input[key];
     const el = $(id);
-    el.querySelector('img').style.transform = `translateY(${v * 14}%) scaleY(${1 - v * 0.18})`;
+    el.querySelector('img').style.transform = `translateY(${v * 38}%) scaleY(${1 - v * 0.1})`;   // sinks with your thumb
     el.querySelector('.fill').style.height = `${v * 100}%`;
   }
   hand.classList.toggle('on', !!input.h);
@@ -463,8 +463,22 @@ function setTrack(m) {
     const span = Math.hypot(d[0] - a[0], d[1] - a[1]) / 2 || 1;
     if (turn / span > 1 / 70) kerbs.push(i);
   }
+  // walls (distance from the centreline), skipping the inside of corners too tight for them
+  const wd = m.walls || 0, walls = [];
+  if (wd > 0) {
+    for (const side of [1, -1]) {
+      const seg = [];
+      for (let i = 0; i < n; i++) {
+        const a = c[(i - 2 + n) % n], b = c[i], d = c[(i + 2) % n];
+        const d1 = Math.atan2(b[1] - a[1], b[0] - a[0]), d2 = Math.atan2(d[1] - b[1], d[0] - b[0]);
+        const k = -Math.atan2(Math.sin(d2 - d1), Math.cos(d2 - d1)) / (Math.hypot(d[0] - a[0], d[1] - a[1]) / 2 || 1);   // + = left
+        seg.push(k * side * wd > 0.85 ? null : [c[i][0] + nrm[i][0] * side * wd, c[i][1] + nrm[i][1] * side * wd]);
+      }
+      walls.push(seg);
+    }
+  }
   const p0 = c[0], p1 = c[1];
-  arena = { c, L, R, kerbs, nrm, hw, bounds: m.bounds, marks: m.marks || [], start: [p0, Math.atan2(p1[1] - p0[1], p1[0] - p0[0])] };
+  arena = { c, L, R, kerbs, nrm, hw, walls, bounds: m.bounds, marks: m.marks || [], start: [p0, Math.atan2(p1[1] - p0[1], p1[0] - p0[0])] };
   document.title = 'DriftMaestro – ' + trackName;
 }
 
@@ -503,6 +517,20 @@ function drawArena() {
     ctx.beginPath(); ctx.moveTo(E[0][0], E[0][1]);
     for (let i = 1; i <= n; i++) ctx.lineTo(E[i % n][0], E[i % n][1]);
     ctx.stroke();
+  }
+  // walls: grey concrete barriers (kerbs are the red/white ones)
+  for (const [w, col] of [[1.5, '#2a2d33'], [1.0, '#b4b9c2']]) {
+    ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const seg of arena.walls) {
+      ctx.beginPath();
+      let pen = false;
+      for (let i = 0; i <= seg.length; i++) {
+        const p = seg[i % seg.length];
+        if (!p) { pen = false; continue; }
+        if (pen) ctx.lineTo(p[0], p[1]); else { ctx.moveTo(p[0], p[1]); pen = true; }
+      }
+      ctx.stroke();
+    }
   }
   // brake marker boards (200 / 150 / 100 / 50 m before corners), upright for drivers heading in
   ctx.font = 'bold 40px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';

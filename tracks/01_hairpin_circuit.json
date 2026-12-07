@@ -1,6 +1,7 @@
 {
  "name": "Hairpin Circuit",
- "width": 14,
+ "width": 18,
+ "walls": 6,
  "points": [
   [
    0,

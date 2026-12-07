@@ -10,6 +10,7 @@ const KERB_MIN_CURVE := 1.0 / 70.0    # corners tighter than a 70 m radius get k
 
 var track: Track
 var show_grid := true
+var walls := 0.0          ## distance from centreline to the walls (0 = none drawn)
 
 
 func set_track(t: Track) -> void:
@@ -86,6 +87,22 @@ func _draw() -> void:
 				(o + f * 2.6 + s * 1.3) * M, (o + f * 2.6 - s * 1.3) * M,
 				(o - f * 2.6 - s * 1.3) * M, (o - f * 2.6 + s * 1.3) * M, (o + f * 2.6 + s * 1.3) * M])
 			draw_polyline(box, Color(1, 1, 1, 0.45), 0.15 * M)
+
+	# walls: grey concrete barriers along both sides (kerbs are the red/white ones)
+	if walls > 0.0:
+		for pass_i in 2:
+			var w := (1.5 if pass_i == 0 else 1.0) * M
+			var col := Color(0.16, 0.18, 0.2) if pass_i == 0 else Color(0.71, 0.73, 0.76)
+			for side: float in [1.0, -1.0]:
+				for i in n:
+					var j := (i + 1) % n
+					# skip the inside of corners tighter than the wall offset (it would fold over itself)
+					if track.curvature[i] * side * walls > 0.85 or track.curvature[j] * side * walls > 0.85:
+						continue
+					var a := (track.pts[i] + track.normals[i] * side * walls) * M
+					var b2 := (track.pts[j] + track.normals[j] * side * walls) * M
+					draw_line(a, b2, col, w)
+					draw_circle(a, w * 0.5, col)
 
 	# brake marker boards, readable by drivers heading into the corner
 	var font := ThemeDB.fallback_font

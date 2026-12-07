@@ -4,7 +4,8 @@ class_name Track
 ## control points, with one width. Everything is in metres.
 ##
 ## File format (tracks/*.json, or user://tracks/*.json from the editor):
-##   {"name": "Hairpin Circuit", "width": 14, "points": [[x, y], ...]}
+##   {"name": "Hairpin Circuit", "width": 18, "walls": 6, "points": [[x, y], ...]}
+## "walls" (optional) puts a barrier that many metres beyond each edge.
 ## The start/finish line is at the first point; cars race towards the second.
 ## tools/track_preview.py draws the same curve for checking a layout.
 
@@ -14,6 +15,8 @@ const USER_DIR := "user://tracks"
 
 var name := "Track"
 var width := 14.0
+## Walls this many metres beyond each edge of the road (0 = no walls, grass forever).
+var walls := 0.0
 var control := PackedVector2Array()
 var path := ""                    # file it came from ("" = unsaved)
 
@@ -67,6 +70,7 @@ static func from_dict(data: Dictionary) -> Track:
 	var t := Track.new()
 	t.name = String(data.get("name", "Track"))
 	t.width = clampf(float(data.get("width", 14.0)), 6.0, 40.0)
+	t.walls = clampf(float(data.get("walls", 0.0)), 0.0, 40.0)
 	var c := PackedVector2Array()
 	for p in raw:
 		c.append(Vector2(float(p[0]), float(p[1])))
@@ -79,7 +83,10 @@ func to_dict() -> Dictionary:
 	var arr := []
 	for p in control:
 		arr.append([snappedf(p.x, 0.1), snappedf(p.y, 0.1)])
-	return {"name": name, "width": width, "points": arr}
+	var d := {"name": name, "width": width, "points": arr}
+	if walls > 0.0:
+		d["walls"] = walls
+	return d
 
 
 func save_user() -> String:
@@ -222,6 +229,16 @@ func _seg_dist2(pos: Vector2, i: int) -> float:
 
 func distance_from_centre(pos: Vector2, i: int) -> float:
 	return sqrt(_seg_dist2(pos, i))
+
+
+## Closest point on the centreline segment i..i+1.
+func closest_on_centre(pos: Vector2, i: int) -> Vector2:
+	return Geometry2D.get_closest_point_to_segment(pos, pts[i], pts[(i + 1) % pts.size()])
+
+
+## Distance from the centreline to the walls (0 if the track has none).
+func wall_distance() -> float:
+	return width * 0.5 + walls if walls > 0.0 else 0.0
 
 
 ## Position and heading at a distance along the track (negative = behind the start line).

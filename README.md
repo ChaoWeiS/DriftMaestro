@@ -27,6 +27,7 @@ Pick a track with ◀ ▶ at the bottom of the TV, set the laps with − / +, an
 
 - **Win:** first to finish the laps. Everyone else then has 30 seconds to finish.
 - **Grass:** you can cut across, but it's slow and slippery.
+- **Walls:** Hairpin Circuit, Sweeper Ring, Switchbacks and Twin Straights have concrete walls a few metres beyond the grass, so a spin can't send you miles away. Switch them on or off with the **Walls** button. Figure 8 has none, because walls would block its crossover.
 - **Checkpoints:** laps only count if you go all the way round.
 - **Brake boards:** 200, 150, 100 and 50 m boards stand on the outside before each corner, as many as fit on the straight leading into it.
 - **TV camera:** it looks ahead of the cars, so they sit towards the back of the screen with the road ahead revealed, and it zooms out the faster they go.
@@ -58,10 +59,10 @@ Press **Track editor** on the TV. It edits the current track, or starts a new on
 Tracks you save stay in that browser or PC. To add one to the game for everyone, press **Copy JSON** and paste it into a new file in `tracks/`. Track files are simple:
 
 ```json
-{"name": "My track", "width": 14, "points": [[0, 0], [80, 0], [120, 40], ...]}
+{"name": "My track", "width": 18, "walls": 6, "points": [[0, 0], [80, 0], [120, 40], ...]}
 ```
 
-They form a closed loop through the points, in metres, with the start line at the first point. `python tools/track_preview.py tracks/*.json` draws previews and warns about corners that are too tight or parts of a track that overlap.
+They form a closed loop through the points, in metres, with the start line at the first point. `walls` is optional: it puts walls that many metres beyond each edge of the road (the editor has a slider for it). `python tools/track_preview.py tracks/*.json` draws previews and warns about corners that are too tight or parts of a track that overlap.
 
 ## Playing in a browser (no install)
 
@@ -92,7 +93,7 @@ Each phone gets its own car and colour. Players can join or leave at any time, a
 **On the phone (hold it upright):**
 
 - **Left side: steering.** Circle your thumb around the wheel to turn it, up to ¾ of a turn each way. Let go and it self-centres with the car.
-- **Right side: pedals.** How hard you press depends on where your thumb sits on the pedal: near the top is gentle, the bottom is flat out.
+- **Right side: pedals.** How hard you press depends on where your thumb sits on the pedal: near the top is gentle, the bottom is flat out. The shading fills down to your thumb, and the pedal sinks with it.
 - **Handbrake:** the button above the pedals.
 - **Surround view:** the top of the screen is a high camera over your car. It shows the arena, cones and every car within about 35 m, including anyone coming up behind you. The view turns with your direction of travel, so you can see yourself slide in a drift.
 - **Feedback:** speed, a DRIFT badge, and your race position and lap.
