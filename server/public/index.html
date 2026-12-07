@@ -145,7 +145,7 @@
   #speed { display: none; }
   /* mini-map: the whole track, every car a dot (yours ringed in white) */
   #screen #minimap { position: absolute; inset: auto; top: max(8px, env(safe-area-inset-top)); right: 8px; width: 104px; height: 104px;
-    pointer-events: none; }
+    pointer-events: auto; z-index: 2; }
   body.tilt #screen #minimap { right: max(12px, env(safe-area-inset-right)); width: 120px; height: 120px; }
   /* rev counter + speed + gear, tucked into the bottom-right corner of the road view */
   #screen #tach { position: absolute; inset: auto; right: 6px; bottom: 6px; width: min(200px, 51%); height: 96px; pointer-events: none; }
@@ -1364,8 +1364,24 @@ function drawView(now, dt) {
 // The whole track drawn once per track (north up); each frame just adds the cars.
 let minimap = null, mmArgs = null;
 const mmCanvas = document.getElementById('minimap');
+// zoomed: ~700 m round you, turning with you (heading up), more road ahead than behind.
+// Tap to switch; long roads start zoomed. The choice is remembered per kind of track.
+let mmZoom = null;
+const MM_AHEAD = 420;                                   // metres shown above your dot in zoomed mode
+mmCanvas.addEventListener('pointerdown', e => {
+  e.stopPropagation();
+  mmZoom = !mmZoom;
+  try { localStorage.setItem(mmLong() ? 'dm_mm_long' : 'dm_mm_short', mmZoom ? 'zoom' : 'all'); } catch (er) {}
+});
+const mmLong = () => !!(mmArgs && mmArgs[3] > 2500);
 function buildMinimap(c, open, lines) {
-  mmArgs = [c, open, lines];
+  let len = 0; for (let i = 1; i < c.length; i++) len += Math.hypot(c[i][0] - c[i - 1][0], c[i][1] - c[i - 1][1]);
+  const first = !mmArgs || mmArgs[0] !== c;
+  mmArgs = [c, open, lines, len];
+  if (first) {                                          // a new track: its kind's remembered choice
+    const saved = localStorage.getItem(mmLong() ? 'dm_mm_long' : 'dm_mm_short');
+    mmZoom = saved ? saved === 'zoom' : mmLong();
+  }
   const W = mmCanvas.clientWidth || 104, H = mmCanvas.clientHeight || 104, dpr = devicePixelRatio || 1;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [x, y] of c) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
@@ -1390,6 +1406,7 @@ function drawMinimap() {
   const dpr = devicePixelRatio || 1, { base, s, ox, oy, W, H } = minimap;
   if (mmCanvas.width !== Math.round(W * dpr)) { mmCanvas.width = Math.round(W * dpr); mmCanvas.height = Math.round(H * dpr); }
   const g = mmCanvas.getContext('2d');
+  if (mmZoom && cars.get(myId)) { drawMinimapZoomed(g, dpr, W, H); return; }
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, mmCanvas.width, mmCanvas.height); g.drawImage(base, 0, 0);
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   const mine = cars.get(myId);
@@ -1402,6 +1419,45 @@ function drawMinimap() {
     g.fillStyle = '#' + (mine.col || 'ffc21a'); g.strokeStyle = '#fff'; g.lineWidth = 2;
     g.beginPath(); g.arc(mine.dx * s + ox, mine.dy * s + oy, 4.6, 0, Math.PI * 2); g.fill(); g.stroke();
   }
+}
+
+function drawMinimapZoomed(g, dpr, W, H) {
+  const me = cars.get(myId), [c, open, lines] = mmArgs, n = c.length;
+  const k = (H * 0.66) / MM_AHEAD, reach = MM_AHEAD * 1.6, r2 = reach * reach;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  g.save();
+  g.beginPath(); g.roundRect(0, 0, W, H, 12); g.clip();
+  g.fillStyle = 'rgba(10,12,16,0.5)'; g.fillRect(0, 0, W, H);
+  // same turn as the main view: the way you're facing is up
+  g.translate(W / 2, H * 0.72);
+  if (mode === 'tilt') g.rotate(-tiltClockwise(tiltDeg) * Math.PI / 180);   // level, like the main view
+  g.rotate(-Math.PI / 2 - me.dr);
+  g.scale(k, k);
+  g.translate(-me.dx, -me.dy);
+  // the road near you, in runs
+  const runs = [];
+  let run = null;
+  for (let i = 0; i < (open ? n : n + 1); i++) {
+    const p = c[i % n], near = (p[0] - me.dx) ** 2 + (p[1] - me.dy) ** 2 < r2;
+    if (near) { if (!run) runs.push(run = []); run.push(p); } else run = null;
+  }
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  for (const [w, col] of [[11 / k, 'rgba(0,0,0,0.6)'], [6 / k, 'rgba(235,238,245,0.92)']]) {
+    g.strokeStyle = col; g.lineWidth = w;
+    for (const rr of runs) { g.beginPath(); rr.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke(); }
+  }
+  lines.forEach(([[x, y]], i) => {
+    g.fillStyle = i === 0 ? '#34d399' : '#f43f5e';
+    g.beginPath(); g.arc(x, y, 7 / k, 0, Math.PI * 2); g.fill();
+  });
+  for (const [id, o] of cars) {
+    if (id === myId) continue;
+    g.fillStyle = '#' + (o.col || 'cccccc'); g.strokeStyle = '#000a'; g.lineWidth = 1 / k;
+    g.beginPath(); g.arc(o.dx, o.dy, 3.5 / k, 0, Math.PI * 2); g.fill(); g.stroke();
+  }
+  g.fillStyle = '#' + (me.col || 'ffc21a'); g.strokeStyle = '#fff'; g.lineWidth = 2 / k;
+  g.beginPath(); g.arc(me.dx, me.dy, 5 / k, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.restore();
 }
 
 // Build the track outline once: centreline -> left/right edges, kerbs on corners.
