@@ -105,6 +105,48 @@ const PracticeTrack = (() => {
     }
     t.marks = marks;
     t.wallDist = walls > 0 ? width / 2 + walls : 0;
+    // guardrail distance per sample and side (as track.gd _compute_walls): shared halfway where
+    // another stretch of road comes close, left out where it would fold over a tight corner
+    t.wallL = new Float32Array(m); t.wallR = new Float32Array(m);
+    if (t.wallDist > 0) {
+      const wd = t.wallDist, hw = width / 2, cell = Math.max(wd, 10), grid = new Map(), far = 2.5 * wd + 10;
+      const key = (x, y) => Math.floor(x / cell) + ',' + Math.floor(y / cell);
+      pts.forEach(([x, y], j) => { const k = key(x, y); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(j); });
+      for (const side of [1, -1]) {
+        const lim = new Float32Array(m);
+        for (let i = 0; i < m; i++) {
+          const px = pts[i][0] + normals[i][0] * side * wd, py = pts[i][1] + normals[i][1] * side * wd;
+          const cx = Math.floor(px / cell), cy = Math.floor(py / cell);
+          let nearOther = Infinity, nearAny = Infinity;
+          for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+            for (const j of grid.get((cx + dx) + ',' + (cy + dy)) || []) {
+              const d = Math.hypot(px - pts[j][0], py - pts[j][1]);
+              nearAny = Math.min(nearAny, d);
+              let apart = Math.abs(cum[i] - cum[j]); if (!open) apart = Math.min(apart, length - apart);
+              if (apart > far) nearOther = Math.min(nearOther, d);
+            }
+          }
+          let l = wd;
+          if (nearOther < wd) l = (wd + nearOther) / 2;
+          if (l < hw + 0.5) l = 0;
+          else if (nearAny < l - 0.3 && nearOther >= wd) l = 0;
+          lim[i] = l;
+        }
+        const out = new Float32Array(m);
+        for (let i = 0; i < m; i++) { let v = Infinity; for (let k = -2; k <= 2; k++) v = Math.min(v, lim[at(i, k)]); out[i] = v; }
+        const bad = new Uint8Array(m);
+        for (let i = 0; i < m; i++) {
+          if (open && i === m - 1) continue;
+          const j = at(i, 1), p0 = at(i, -1);
+          const ax = pts[i][0] + normals[i][0] * side * out[i], ay = pts[i][1] + normals[i][1] * side * out[i];
+          const bx = pts[j][0] + normals[j][0] * side * out[j], by = pts[j][1] + normals[j][1] * side * out[j];
+          const tx = pts[j][0] - pts[p0][0], ty = pts[j][1] - pts[p0][1], sx = bx - ax, sy = by - ay;
+          if (sx * tx + sy * ty <= 0.25 * Math.hypot(sx, sy) * Math.hypot(tx, ty)) { bad[i] = 1; bad[j] = 1; }
+        }
+        for (let i = 0; i < m; i++) if (bad[i]) out[i] = 0;
+        if (side > 0) t.wallL = out; else t.wallR = out;
+      }
+    }
     return t;
   }
   return { build };
@@ -202,6 +244,10 @@ class PracticeRace {
       Object.assign(msg, { open: true, start: [a.x, a.y, a.r], finish: [b.x, b.y, b.r] });
     }
     if (t.terrain) msg.terrain = t.terrain;
+    if (t.wallDist > 0) {
+      msg.wl = []; msg.wr = [];
+      for (let i = 0; i < t.pts.length; i += 2) { msg.wl.push(Math.round(t.wallL[i] * 10) / 10); msg.wr.push(Math.round(t.wallR[i] * 10) / 10); }
+    }
     return msg;
   }
   // one frame: inputs in, physics, laps
@@ -217,9 +263,11 @@ class PracticeRace {
     let idx = t.nearest(c.x, c.y, this.idx, 30), sd = t.segDist(c.x, c.y, idx);
     if (sd.d > t.width * 2.5) { idx = t.nearest(c.x, c.y); sd = t.segDist(c.x, c.y, idx); }
     c.grass = sd.d > t.width / 2 + 0.4;
-    if (t.wallDist > 0 && sd.d > t.wallDist - 1) {           // bounce off the wall
+    const left = (c.x - sd.cx) * t.normals[idx][0] + (c.y - sd.cy) * t.normals[idx][1] >= 0;
+    const lim = t.wallDist > 0 ? (left ? t.wallL : t.wallR)[idx] : 0;   // this spot's guardrail, that side
+    if (lim > 0 && sd.d > lim - 1) {                         // bounce off the wall
       const ox = (c.x - sd.cx) / (sd.d || 1), oy = (c.y - sd.cy) / (sd.d || 1);
-      c.x = sd.cx + ox * (t.wallDist - 1); c.y = sd.cy + oy * (t.wallDist - 1);
+      c.x = sd.cx + ox * (lim - 1); c.y = sd.cy + oy * (lim - 1);
       this.glance(ox, oy);
     }
     const prev = this.idx; this.idx = idx;

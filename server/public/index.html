@@ -1482,16 +1482,22 @@ function setTrack(m) {
     const span = Math.hypot(d[0] - a[0], d[1] - a[1]) / 2 || 1;
     if (turn / span > 1 / 70) kerbs.push(i);
   }
-  // walls (distance from the centreline), skipping the inside of corners too tight for them
+  // walls: each point's own guardrail distance from the TV / practice track (shared halfway where
+  // two stretches of road come close, left out where it would fold); older TVs just send one distance
   const wd = m.walls || 0, walls = [];
   if (wd > 0) {
     for (const side of [1, -1]) {
-      const seg = [];
+      const seg = [], lims = side > 0 ? m.wl : m.wr;
       for (let i = 0; i < n; i++) {
-        const a = c[at(i, -2)], b = c[i], d = c[at(i, 2)];
-        const d1 = Math.atan2(b[1] - a[1], b[0] - a[0]), d2 = Math.atan2(d[1] - b[1], d[0] - b[0]);
-        const k = -Math.atan2(Math.sin(d2 - d1), Math.cos(d2 - d1)) / (Math.hypot(d[0] - a[0], d[1] - a[1]) / 2 || 1);   // + = left
-        seg.push(k * side * wd > 0.85 ? null : [c[i][0] + nrm[i][0] * side * wd, c[i][1] + nrm[i][1] * side * wd]);
+        let l = wd;
+        if (Array.isArray(lims) && lims.length === n) l = lims[i];
+        else {
+          const a = c[at(i, -2)], b = c[i], d = c[at(i, 2)];
+          const d1 = Math.atan2(b[1] - a[1], b[0] - a[0]), d2 = Math.atan2(d[1] - b[1], d[0] - b[0]);
+          const k = -Math.atan2(Math.sin(d2 - d1), Math.cos(d2 - d1)) / (Math.hypot(d[0] - a[0], d[1] - a[1]) / 2 || 1);
+          if (k * side * wd > 0.85) l = 0;
+        }
+        seg.push(l > 0 ? [c[i][0] + nrm[i][0] * side * l, c[i][1] + nrm[i][1] * side * l] : null);
       }
       walls.push(seg);
     }

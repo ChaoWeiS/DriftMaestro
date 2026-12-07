@@ -208,8 +208,8 @@ func draw_road(ci: CanvasItem, i0: int, i1: int) -> void:
 			line.append((track.pts[k] + track.normals[k] * hw * s) * M)
 		ci.draw_polyline(line, edge, 0.25 * M)
 
-	# walls: grey concrete barriers as continuous runs, broken on the inside of corners
-	# tighter than the wall offset (where they would fold over themselves)
+	# walls: grey concrete barriers as continuous runs, at each sample's own guardrail distance
+	# (track.gd: shared where two stretches of road come close, left out where they'd fold)
 	if walls > 0.0:
 		for pass_i in 2:
 			var w := (1.5 if pass_i == 0 else 1.0) * M
@@ -218,12 +218,13 @@ func draw_road(ci: CanvasItem, i0: int, i1: int) -> void:
 				var run := PackedVector2Array()
 				for i in range(i0, last + 1):
 					var k := i % n
-					if track.curvature[k] * ws * walls > 0.85:
+					var lim := track.wall_limit(k, int(ws))
+					if lim <= 0.0:
 						if run.size() >= 2:
 							ci.draw_polyline(run, col, w)
 						run = PackedVector2Array()
 						continue
-					run.append((track.pts[k] + track.normals[k] * ws * walls) * M)
+					run.append((track.pts[k] + track.normals[k] * ws * lim) * M)
 				if run.size() >= 2:
 					ci.draw_polyline(run, col, w)
 

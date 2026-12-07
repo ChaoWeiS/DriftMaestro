@@ -16,6 +16,8 @@ var _setup: VBoxContainer
 var _setup_title: Label
 var _cards: GridContainer
 var _laps_label: Label
+var _laps_minus: Button
+var _laps_plus: Button
 var _walls_button: Button
 var _go: Button
 var _setup_for := ""            # "single" or "multi"
@@ -90,13 +92,13 @@ func _ready() -> void:
 	opts.alignment = BoxContainer.ALIGNMENT_CENTER
 	opts.add_theme_constant_override("separation", 12)
 	_setup.add_child(opts)
-	_small(opts, "−", func(): _set_laps(_laps - 1))
+	_laps_minus = _small(opts, "−", func(): _set_laps(_laps - 1))
 	_laps_label = Label.new()
 	_laps_label.custom_minimum_size = Vector2(120, 0)
 	_laps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_laps_label.add_theme_font_size_override("font_size", 28)
 	opts.add_child(_laps_label)
-	_small(opts, "+", func(): _set_laps(_laps + 1))
+	_laps_plus = _small(opts, "+", func(): _set_laps(_laps + 1))
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(30, 0)
 	opts.add_child(gap)
@@ -183,7 +185,11 @@ func _update_setup() -> void:
 		c.queue_redraw()
 		if i == _picked:
 			picked = c.track
-	_laps_label.text = "%d laps" % _laps
+	# a point-to-point road is one run: no lap count
+	var one_run := picked != null and picked.open
+	_laps_label.text = "Start to finish" if one_run else "%d laps" % _laps
+	_laps_minus.visible = not one_run
+	_laps_plus.visible = not one_run
 	_controls_row.visible = _setup_for == "single"
 	var ctl_buttons := {"": _keys_button, "wheel": _wheel_button, "tilt": _tilt_button}
 	for k: String in ctl_buttons:
@@ -196,7 +202,9 @@ func _update_setup() -> void:
 	_records_label.text = ""
 	if picked and _setup_for == "single":
 		var rec := Records.get_for(picked.name)
-		if not rec.is_empty():
+		if not rec.is_empty() and one_run:
+			_records_label.text = "Your best run: %s" % Records.fmt(rec.get("lap", 0.0))
+		elif not rec.is_empty():
 			_records_label.text = "Your records: best lap %s  ·  best %d-lap race %s" % [
 				Records.fmt(rec.get("lap", 0.0)), _laps, Records.fmt(rec.get("race_%d" % _laps, 0.0))]
 

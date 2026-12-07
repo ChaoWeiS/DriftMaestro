@@ -38,6 +38,11 @@ var heights := PackedFloat32Array()   # height (m) at each control point; empty 
 var alt := PackedFloat32Array()       # height at each sample
 var grade := PackedFloat32Array()     # rise per metre forward at each sample (+ = uphill)
 var terrain := {}                     # coarse ground-height grid around the road, for drawing
+## Guardrail distance from the centreline at each sample, left and right (0 = no guardrail there).
+## Usually width/2 + walls; where another stretch of road comes close it moves to the halfway
+## line (one shared rail), and it's left out where it would fold back over a tight corner.
+var wall_left := PackedFloat32Array()
+var wall_right := PackedFloat32Array()
 
 const CORNER_CURVE := 1.0 / 45.0        # corners tighter than a 45 m radius get brake boards
 const MARKER_DISTS := [200, 150, 100, 50]
@@ -193,6 +198,99 @@ func rebuild() -> void:
 		r = r.expand(p)
 	bounds = r.grow(width * 0.5 + 30.0)
 	_place_markers()
+	_compute_walls()
+
+
+func _compute_walls() -> void:
+	var m := pts.size()
+	wall_left.resize(m)
+	wall_right.resize(m)
+	wall_left.fill(0.0)
+	wall_right.fill(0.0)
+	if walls <= 0.0 or m < 4:
+		return
+	var wd := width * 0.5 + walls
+	var hw := width * 0.5
+	var cell := maxf(wd, 10.0)
+	var grid := {}
+	for j in m:
+		var key := Vector2i(floori(pts[j].x / cell), floori(pts[j].y / cell))
+		if not grid.has(key):
+			grid[key] = PackedInt32Array()
+		grid[key].append(j)
+	var far := 2.5 * wd + 10.0
+	for side: float in [1.0, -1.0]:
+		var lim := PackedFloat32Array()
+		lim.resize(m)
+		for i in m:
+			var p := pts[i] + normals[i] * side * wd
+			var c := Vector2i(floori(p.x / cell), floori(p.y / cell))
+			var near_other := INF
+			var near_any := INF
+			for dx in range(-1, 2):
+				for dy in range(-1, 2):
+					var key := Vector2i(c.x + dx, c.y + dy)
+					if not grid.has(key):
+						continue
+					for j: int in grid[key]:
+						var d := p.distance_to(pts[j])
+						near_any = minf(near_any, d)
+						var apart := absf(cum[i] - cum[j])
+						if not open:
+							apart = minf(apart, length - apart)
+						if apart > far:
+							near_other = minf(near_other, d)
+			var l := wd
+			if near_other < wd:
+				l = (wd + near_other) * 0.5          # another stretch close by: share the halfway line
+			if l < hw + 0.5:
+				l = 0.0                              # the roads touch: no rail
+			elif near_any < l - 0.3 and near_other >= wd:
+				l = 0.0                              # would fold over its own tight corner
+			lim[i] = l
+		# take the smallest over 5 samples so the rail doesn't flicker in and out
+		var out := PackedFloat32Array()
+		out.resize(m)
+		for i in m:
+			var v := INF
+			for k in range(-2, 3):
+				v = minf(v, lim[_at(i, k)])
+			out[i] = v
+		# no pieces that run backwards (or sideways) against the road
+		var bad := PackedByteArray()
+		bad.resize(m)
+		for i in m:
+			var j := _at(i, 1)
+			var a := pts[i] + normals[i] * side * out[i]
+			var b := pts[j] + normals[j] * side * out[j]
+			var t := pts[j] - pts[_at(i, -1)]
+			var s := b - a
+			if s.dot(t) <= 0.25 * s.length() * t.length() and not (open and i == m - 1):
+				bad[i] = 1
+				bad[j] = 1
+		for i in m:
+			if bad[i] == 1:
+				out[i] = 0.0
+		if side > 0.0:
+			wall_left = out
+		else:
+			wall_right = out
+
+
+## Guardrail distance at sample i on one side (+1 = left of travel, -1 = right); 0 = none.
+func wall_limit(i: int, side: int) -> float:
+	if wall_left.size() != pts.size():
+		return 0.0
+	return wall_left[i] if side > 0 else wall_right[i]
+
+
+## Guardrail distances for sending to phones, matching compact_points (every other sample).
+func compact_walls(side: int) -> Array:
+	var src := wall_left if side > 0 else wall_right
+	var out := []
+	for i in range(0, src.size(), 2):
+		out.append(snappedf(src[i], 0.1))
+	return out
 
 
 ## Where the start line is, in metres along the road (0 on a loop).

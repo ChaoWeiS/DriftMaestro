@@ -239,6 +239,9 @@ func _send_map(id: String = "") -> void:
 		msg["finish"] = [snappedf(s1.origin.x, 0.1), snappedf(s1.origin.y, 0.1), snappedf(s1.get_rotation(), 0.001)]
 	if not t.terrain.is_empty():
 		msg["terrain"] = t.terrain
+	if game.active_walls() > 0.0:
+		msg["wl"] = t.compact_walls(1)        # guardrail distances, left and right, per sent point
+		msg["wr"] = t.compact_walls(-1)
 	if id != "":
 		msg["id"] = id
 	_send(msg)

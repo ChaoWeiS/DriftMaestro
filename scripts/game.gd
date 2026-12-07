@@ -60,6 +60,7 @@ var _center: Label
 var _controls: HBoxContainer
 var _track_label: Label
 var _laps_label: Label
+var _laps_buttons: Array[Button] = []
 var _start_button: Button
 var _walls_button: Button
 var _multi_only: Array[Control] = []    # bottom-bar buttons only shown in multiplayer
@@ -383,9 +384,11 @@ func _track_cars() -> void:
 			car.slope_accel = -9.81 * track.grade[idx] * car.forward().dot(Vector2(-nrm.y, nrm.x))
 		else:
 			car.slope_accel = 0.0
-		var wall := active_walls()
-		if wall > 0.0 and dist > wall - 1.0:
-			_hit_wall(car, pos, idx, wall - 1.0)
+		if active_walls() > 0.0:
+			var on_left := (pos - track.closest_on_centre(pos, idx)).dot(track.normals[idx]) >= 0.0
+			var lim := track.wall_limit(idx, 1 if on_left else -1)
+			if lim > 0.0 and dist > lim - 1.0:
+				_hit_wall(car, pos, idx, lim - 1.0)
 		var prev: int = p.idx
 		p.idx = idx
 		if state != State.RACE or p.finish_pos != 0:
@@ -826,13 +829,15 @@ func _build_controls() -> void:
 	_track_label.add_theme_font_size_override("font_size", 22)
 	_controls.add_child(_track_label)
 	_multi_only.append(_add_button("▶", func(): next_track(1)))
-	_multi_only.append(_add_button("−", func(): _change_laps(-1)))
+	_laps_buttons.append(_add_button("−", func(): _change_laps(-1)))
+	_multi_only.append(_laps_buttons[0])
 	_laps_label = Label.new()
 	_laps_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_laps_label.add_theme_font_size_override("font_size", 22)
 	_controls.add_child(_laps_label)
 	_multi_only.append(_laps_label)
-	_multi_only.append(_add_button("+", func(): _change_laps(1)))
+	_laps_buttons.append(_add_button("+", func(): _change_laps(1)))
+	_multi_only.append(_laps_buttons[1])
 	_walls_button = _add_button("Walls: on", func(): toggle_walls())
 	_multi_only.append(_walls_button)
 	_start_button = _add_button("Start race", _on_start_pressed)
@@ -910,6 +915,9 @@ func _update_controls() -> void:
 		return
 	_track_label.text = track.name if track else "-"
 	_laps_label.text = _laps_text()
+	for b in _laps_buttons:      # a point-to-point road is one run: no lap buttons
+		b.disabled = track != null and track.open
+		b.modulate.a = 0.0 if b.disabled else 1.0
 	_start_button.text = "Stop race" if state == State.COUNTDOWN or state == State.RACE else "Start race"
 	if mode == "single":
 		_start_button.text = "Restart"
