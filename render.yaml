@@ -10,4 +10,4 @@ services:
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /health
-    autoDeploy: true
+    autoDeployTrigger: checksPass   # deploy each push to main once the GitHub build (incl. game test) passes
