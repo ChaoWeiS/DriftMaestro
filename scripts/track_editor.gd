@@ -240,10 +240,10 @@ func _draw() -> void:
 	var c := track.control
 	var font := ThemeDB.fallback_font
 	# faint lines between control points
-	for i in c.size():
+	for i in (c.size() - 1 if track.open else c.size()):   # a point-to-point road doesn't join up
 		draw_line(c[i] * M, c[(i + 1) % c.size()] * M, Color(1, 1, 1, 0.25), 2.0 / z)
 	# direction arrow at the start
-	var start := track.pose_at(0.0)
+	var start := track.pose_at(track.start_dist())
 	var tip := (start.origin + start.x * track.width) * M
 	draw_line(start.origin * M, tip, Color(1, 0.85, 0.1), 4.0 / z)
 	draw_circle(tip, 7.0 / z, Color(1, 0.85, 0.1))
@@ -343,12 +343,19 @@ func _build_ui() -> void:
 	_btn(row1, "Reverse", func():
 		_snapshot()
 		var rev := PackedVector2Array()
-		rev.append(track.control[0])
-		for i in range(track.control.size() - 1, 0, -1):
-			rev.append(track.control[i])
+		if track.open:                     # a point-to-point road: the other end becomes the start
+			for i in range(track.control.size() - 1, -1, -1):
+				rev.append(track.control[i])
+			track.heights.reverse()
+		else:
+			rev.append(track.control[0])
+			for i in range(track.control.size() - 1, 0, -1):
+				rev.append(track.control[i])
 		track.control = rev
 		_refresh())
 	_btn(row1, "Move start", func():
+		if track.open:
+			return                         # a point-to-point road starts at its end
 		_snapshot()
 		var c := track.control
 		c.append(c[0])

@@ -255,11 +255,14 @@ class TrackCard extends Button:
 		var line := PackedVector2Array()
 		for p in track.pts:
 			line.append(off + p * k)
-		line.append(line[0])
+		if not track.open:
+			line.append(line[0])          # a loop joins up; a point-to-point road doesn't
 		draw_polyline(line, Color(0.42, 0.43, 0.45), maxf(3.0, track.width * k), true)
 		draw_polyline(line, Color(1, 1, 1, 0.35), 1.5, true)
-		var s := track.pose_at(0.0)
+		var s := track.pose_at(track.start_dist())
 		draw_circle(off + s.origin * k, 6.0, Color(0.2, 0.9, 0.3))
+		if track.open:
+			draw_circle(off + track.pose_at(track.finish_dist()).origin * k, 6.0, Color(0.95, 0.25, 0.35))
 		var font := get_theme_default_font()
 		var name_text := track.name
 		var km := "%.1f km" % (track.length / 1000.0)

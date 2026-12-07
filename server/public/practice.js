@@ -51,7 +51,7 @@ const PracticeTrack = (() => {
       terrain: data.terrain || null, bounds: [x0 - g, y0 - g, x1 - x0 + 2 * g, y1 - y0 + 2 * g] };
     // point-to-point roads: start line a little way in (room for the grid), finish before the end (as track.gd)
     t.startDist = open ? 90 : 0;
-    t.finishDist = open ? length - 40 : length;
+    t.finishDist = open ? length - 3 : length;   // finish right at the tip of the road
     t.progress = i => (cum[i] - t.startDist) / Math.max(1, t.finishDist - t.startDist);
     t.poseAt = d => {
       d = open ? Math.max(0, Math.min(length - 0.01, d)) : ((d % length) + length) % length;

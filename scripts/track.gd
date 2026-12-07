@@ -33,7 +33,7 @@ var markers: Array = []
 # point-to-point (mountain) roads: start line a little way in, finish line before the end
 var open := false
 const OPEN_START := 90.0        # metres from the road's start to the start line (room for the grid)
-const OPEN_END := 40.0          # finish line this far before the road ends
+const OPEN_END := 3.0           # finish line right at the tip of the road
 var heights := PackedFloat32Array()   # height (m) at each control point; empty = flat
 var alt := PackedFloat32Array()       # height at each sample
 var grade := PackedFloat32Array()     # rise per metre forward at each sample (+ = uphill)
