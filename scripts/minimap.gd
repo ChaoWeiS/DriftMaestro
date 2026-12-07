@@ -1,0 +1,76 @@
+extends Control
+class_name MiniMap
+## TV mini-map: the whole track (north up), every car as a dot in its colour; in single
+## player your car is ringed in white. Top-right corner, moved left while the join panel shows.
+
+const SIZE := 300.0
+var game: Node                      # game.gd
+var _track: Track
+var _line := PackedVector2Array()
+var _k := 1.0
+var _off := Vector2.ZERO
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	custom_minimum_size = Vector2(SIZE, SIZE)
+	size = Vector2(SIZE, SIZE)
+
+
+func _process(_dt: float) -> void:
+	var t: Track = game.track
+	visible = t != null and game.mode != "" and not game.players.is_empty()
+	if not visible:
+		return
+	if t != _track:
+		_build(t)
+	# keep clear of the join panel (top right) while it's showing
+	var panel_w := 0.0
+	var net = game.get_node_or_null("NetHost")
+	if net and net.get("_panel") and net._panel.visible:
+		panel_w = 300.0
+	position = Vector2(get_parent().get_viewport().get_visible_rect().size.x - SIZE - 24.0 - panel_w, 24.0)
+	queue_redraw()
+
+
+func _build(t: Track) -> void:
+	_track = t
+	_line.clear()
+	var b := t.bounds
+	var pad := 18.0
+	_k = minf((SIZE - 2 * pad) / b.size.x, (SIZE - 2 * pad) / b.size.y)
+	_off = Vector2(SIZE, SIZE) * 0.5 - b.get_center() * _k
+	for i in range(0, t.pts.size(), 2):
+		_line.append(_off + t.pts[i] * _k)
+	if t.open:
+		_line.append(_off + t.pts[t.pts.size() - 1] * _k)
+	else:
+		_line.append(_line[0])
+
+
+func _draw() -> void:
+	if _track == null:
+		return
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.04, 0.05, 0.07, 0.55)
+	bg.set_corner_radius_all(16)
+	draw_style_box(bg, Rect2(Vector2.ZERO, Vector2(SIZE, SIZE)))
+	draw_polyline(_line, Color(0, 0, 0, 0.6), 9.0, true)
+	draw_polyline(_line, Color(0.92, 0.93, 0.96, 0.95), 4.5, true)
+	draw_circle(_off + _track.pose_at(_track.start_dist()).origin * _k, 6.0, Color(0.2, 0.83, 0.6))
+	if _track.open:
+		draw_circle(_off + _track.pose_at(_track.finish_dist()).origin * _k, 6.0, Color(0.96, 0.25, 0.37))
+	var mine: DriftCar = null
+	for id in game.players:
+		var car: DriftCar = game.players[id].car
+		if game.mode == "single" and id == game.solo_id:
+			mine = car
+			continue
+		var p := _off + car.position / DriftCar.METRE * _k
+		draw_circle(p, 8.0, Color(0, 0, 0, 0.7))
+		draw_circle(p, 6.0, car.paint_color)
+	if mine:                                   # you: bigger, ringed in white, on top
+		var p := _off + mine.position / DriftCar.METRE * _k
+		draw_circle(p, 11.0, Color.WHITE)
+		draw_circle(p, 8.0, mine.paint_color)

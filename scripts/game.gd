@@ -806,6 +806,9 @@ func _build_controls() -> void:
 	hud.add_child(_tach)
 	_engine = EngineAudio.new()
 	add_child(_engine)
+	var mm := MiniMap.new()
+	mm.game = self
+	hud.add_child(mm)
 	_center = Label.new()
 	_center.set_anchors_preset(Control.PRESET_CENTER)
 	_center.offset_left = -500
