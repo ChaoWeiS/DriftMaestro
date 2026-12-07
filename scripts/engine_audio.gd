@@ -22,6 +22,11 @@ var _shelf: AudioEffectHighShelfFilter
 var _whistle: AudioStreamPlayer
 var _bov: AudioStreamPlayer
 var _boost := 0.0
+var _squeal: AudioStreamPlayer
+var _squeal_level := 0.0
+var _crashes: Array[AudioStream] = []
+var _crash_players: Array[AudioStreamPlayer] = []
+var _last_crash := 0.0
 var _bov_ready := true
 const BUS := "Engine"
 
@@ -75,9 +80,34 @@ func setup() -> void:
 	var entries: Array = [idle]
 	entries.append_array(info.get("on", []))
 	for e: Dictionary in entries:
+		if e.get("file") == null or String(e.get("file")) == "":
+			continue   # idle with no loop of its own: the lowest loop played slower
 		var layer := _make(String(e.get("file", "")), float(e.get("rpm", 1000)), true)
 		if layer:
 			_set.append(layer)
+	_setup_fx()
+
+
+## Tyre squeal (a loop) and crash one-shots, from assets/audio/fx.json.
+func _setup_fx() -> void:
+	var f := FileAccess.open("res://assets/audio/fx.json", FileAccess.READ)
+	if f == null:
+		return
+	var fx = JSON.parse_string(f.get_as_text())
+	if typeof(fx) != TYPE_DICTIONARY:
+		return
+	var sq := _make(String(fx.get("squeal", "")), 1.0, true)
+	if sq:
+		_squeal = sq.player
+		_squeal.bus = "Master"
+	for name in fx.get("crash", []):
+		var st := load("res://assets/audio/" + String(name)) as AudioStreamWAV
+		if st:
+			_crashes.append(st)
+	for i in 3:
+		var p := AudioStreamPlayer.new()
+		add_child(p)
+		_crash_players.append(p)
 
 
 func _make(file: String, rpm: float, on_set: bool) -> Layer:
@@ -127,6 +157,11 @@ func update(dt: float, car: DriftCar) -> void:
 	_load = lerpf(_load, car.throttle, 1.0 - exp(-12.0 * dt))
 	var master := 0.5 * (0.6 + 0.4 * car.rpm / maxf(1.0, car.redline))
 	_update_turbo(dt, car)
+	if _squeal:
+		var want := car.squeal()
+		_squeal_level = lerpf(_squeal_level, want, 1.0 - exp(-(14.0 if want > _squeal_level else 6.0) * dt))
+		_squeal.volume_db = linear_to_db(maxf(0.3 * _squeal_level, 0.0001))
+		_squeal.pitch_scale = 0.85 + 0.3 * _squeal_level
 	if _shelf:
 		var x := clampf((car.rpm - car.idle_rpm) / maxf(1.0, car.redline - car.idle_rpm), 0.0, 1.0)
 		_shelf.gain = db_to_linear(-9.0 + 9.0 * pow(x, 1.4) * (0.7 + 0.3 * _load))
@@ -155,10 +190,34 @@ func _update_turbo(dt: float, car: DriftCar) -> void:
 		_bov.play()
 
 
+## A hit of v m/s into a wall or car: louder for harder hits.
+func crash(v: float) -> void:
+	if v < 1.5 or _crashes.is_empty():
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _last_crash < 0.12:
+		return
+	_last_crash = now
+	for p in _crash_players:
+		if not p.playing:
+			p.stream = _crashes.pick_random()
+			p.pitch_scale = randf_range(0.85, 1.15)
+			p.volume_db = linear_to_db(minf(1.0, 0.15 + v / 14.0) * 0.9)
+			p.play()
+			return
+
+
 func stop() -> void:
 	if not _running:
 		return
 	_running = false
+	if _squeal:
+		_squeal.queue_free()
+		_squeal = null
+	for p in _crash_players:
+		p.queue_free()
+	_crash_players.clear()
+	_crashes.clear()
 	if _whistle:
 		_whistle.queue_free()
 		_whistle = null

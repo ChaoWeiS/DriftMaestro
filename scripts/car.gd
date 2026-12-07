@@ -85,6 +85,7 @@ var drifting := false
 var drift_score := 0.0
 var on_grass := false            ## set by game.gd from the track each step
 var frozen := false              ## held still (e.g. during the race countdown)
+var impact := 0.0                ## hardest hit (m/s into a wall or car) since last taken, for crash sounds
 
 @export_group("Grass")
 @export var grass_grip := 0.45       ## tyre grip multiplier off the track
@@ -256,24 +257,55 @@ func _update_gearbox(dt: float, v_long: float) -> void:
 		_shift_left -= dt
 	var wr := _wheel_rpm(v_long)
 	if _shift_left <= 0.0:
-		if gear < gear_ratios.size() and wr > redline - 250.0:
+		var lower := wr * gear_ratios[maxi(gear - 2, 0)] / gear_ratios[gear - 1] if gear > 1 else 0.0
+		# gentle on the gas: shift up early; floored: hold each gear to the redline
+		var up_at := lerpf(redline * 0.32, redline - 250.0, clampf(throttle * 1.25, 0.0, 1.0))
+		if gear < gear_ratios.size() and wr > up_at:
 			gear += 1
 			_shift_left = shift_time
-		elif gear > 1 and wr < redline * 0.42:
-			gear -= 1
+		elif gear > 1 and (wr < redline * 0.17 or (throttle > 0.9 and wr < redline * 0.6 and lower < redline - 700.0)):
+			gear -= 1                        # coasting down, or kickdown when you floor it
 			_shift_left = shift_time * 0.6
-	var target := _wheel_rpm(v_long)
-	if gear == 1 and absf(v_long) < 6.0:   # clutch slipping as you pull away
-		target = maxf(target, idle_rpm + throttle * 3200.0 * (1.0 - absf(v_long) / 6.0))
-	if drifting:
-		target *= 1.0 + 0.3 * throttle      # rear wheels spinning
-	_settle_rpm(dt, target)
+	_settle_rpm(dt, _engine_target(v_long))
+
+
+## Engine speed: the wheels' speed in gear, plus a flare when you press the gas (like an
+## automatic's torque converter): flooring it sends the revs up straight away.
+func _engine_target(v_long: float) -> float:
+	var wr := _wheel_rpm(v_long)
+	var flare := throttle * (2600.0 if drifting else 1800.0) * clampf(1.0 - wr / redline, 0.25, 1.0)
+	var target := wr + flare
+	if gear == 1 and absf(v_long) < 6.0:   # pulling away
+		target = maxf(target, idle_rpm + throttle * 3800.0 * (1.0 - absf(v_long) / 6.0))
+	return target
 
 
 func _settle_rpm(dt: float, target: float) -> void:
-	rpm = lerpf(rpm, clampf(target, idle_rpm, redline), 1.0 - exp(-10.0 * dt))
+	target = clampf(target, idle_rpm, redline)
+	rpm = lerpf(rpm, target, 1.0 - exp(-(16.0 if target > rpm else 8.0) * dt))   # quick to rise, a bit slower to fall
 	if throttle > 0.5 and rpm > redline - 80.0:
 		rpm -= randf() * 300.0   # bouncing off the limiter
+
+
+func add_impact(v: float) -> void:
+	impact = maxf(impact, v)
+
+
+## The hardest hit since the last call (and forget it).
+func take_impact() -> float:
+	var v := impact
+	impact = 0.0
+	return v
+
+
+## How hard the tyres are squealing, 0..1 (sliding, quick, on tarmac).
+func squeal() -> float:
+	if on_grass or frozen:
+		return 0.0
+	var slide := clampf((absf(slip_deg) - 6.0) / 25.0, 0.0, 1.0)
+	if handbrake:
+		slide = maxf(slide, 0.6)
+	return slide * clampf((speed - 3.0) / 12.0, 0.0, 1.0)
 
 
 ## Gear for the dashboard: "R" when rolling backwards.

@@ -200,6 +200,8 @@ func _send_feedback() -> void:
 			"n": game.players.size(),
 			"fin": p.finish_pos,
 			"rpm": roundi(car.rpm),
+			"hit": snappedf(car.take_impact(), 0.1),   # hardest hit since the last update (crash sound)
+			"og": 1 if car.on_grass else 0,
 			"gr": -1 if car.gear_label() == "R" else car.gear,
 		})
 

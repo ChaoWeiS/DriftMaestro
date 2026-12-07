@@ -189,7 +189,7 @@ class PracticeRace {
       const ox = (c.x - sd.cx) / (sd.d || 1), oy = (c.y - sd.cy) / (sd.d || 1);
       c.x = sd.cx + ox * (t.wallDist - 1); c.y = sd.cy + oy * (t.wallDist - 1);
       const vo = c.vx * ox + c.vy * oy;
-      if (vo > 0) { c.vx -= ox * vo * 1.3; c.vy -= oy * vo * 1.3; c.vx *= 0.9; c.vy *= 0.9; c.yaw *= 0.6; }
+      if (vo > 0) { c.impact = Math.max(c.impact || 0, vo); c.vx -= ox * vo * 1.3; c.vy -= oy * vo * 1.3; c.vx *= 0.9; c.vy *= 0.9; c.yaw *= 0.6; }
     }
     const prev = this.idx; this.idx = idx;
     if (this.state !== 2 || this.finishTime) return;
@@ -223,12 +223,18 @@ class PracticeRace {
     if (c.shift > 0) c.shift -= dt;
     const wr = CarModel.wheelRpm(S, vl, c.gear);
     if (c.shift <= 0) {
-      if (c.gear < S.ratios.length && wr > S.redline - 250) { c.gear++; c.shift = S.shiftTime; }
-      else if (c.gear > 1 && wr < S.redline * 0.42) { c.gear--; c.shift = S.shiftTime * 0.6; }
+      // gentle on the gas: shift up early; floored: hold each gear to the redline
+      const upAt = S.redline * 0.32 + (S.redline - 250 - S.redline * 0.32) * Math.min(1, throttle * 1.25);
+      if (c.gear < S.ratios.length && wr > upAt) { c.gear++; c.shift = S.shiftTime; }
+      else if (c.gear > 1 && (wr < S.redline * 0.17 ||
+          (throttle > 0.9 && wr < S.redline * 0.6 && wr * S.ratios[c.gear - 2] / S.ratios[c.gear - 1] < S.redline - 700))) {
+        c.gear--; c.shift = S.shiftTime * 0.6;          // coasting down, or kickdown when you floor it
+      }
     }
-    let rpmTarget = CarModel.wheelRpm(S, vl, c.gear);
-    if (c.gear === 1 && Math.abs(vl) < 6) rpmTarget = Math.max(rpmTarget, S.idle + throttle * 3200 * (1 - Math.abs(vl) / 6));
-    if (c.drifting) rpmTarget *= 1 + 0.3 * throttle;
+    // engine speed: wheels in gear plus a flare when you press the gas (same as car.gd _engine_target)
+    const wr2 = CarModel.wheelRpm(S, vl, c.gear);
+    let rpmTarget = wr2 + throttle * (c.drifting ? 2600 : 1800) * Math.max(0.25, Math.min(1, 1 - wr2 / S.redline));
+    if (c.gear === 1 && Math.abs(vl) < 6) rpmTarget = Math.max(rpmTarget, S.idle + throttle * 3800 * (1 - Math.abs(vl) / 6));
     this.settleRpm(dt, rpmTarget, throttle);
     let acc = 0;
     if (vl > -0.5 && c.shift <= 0) acc += throttle * CarModel.driveAccel(S, vl, c.gear, gm) * (c.grass ? P.grassEngine : 1);
@@ -264,12 +270,14 @@ class PracticeRace {
     c.r -= c.yaw * dt;
     c.x += c.vx * dt; c.y += c.vy * dt;
     const b = this.track.bounds;                               // outer barrier
-    if (c.x < b[0] + 1.5 || c.x > b[0] + b[2] - 1.5) { c.x = Math.max(b[0] + 1.5, Math.min(b[0] + b[2] - 1.5, c.x)); c.vx *= -0.4; }
-    if (c.y < b[1] + 1.5 || c.y > b[1] + b[3] - 1.5) { c.y = Math.max(b[1] + 1.5, Math.min(b[1] + b[3] - 1.5, c.y)); c.vy *= -0.4; }
+    if (c.x < b[0] + 1.5 || c.x > b[0] + b[2] - 1.5) { c.impact = Math.max(c.impact || 0, Math.abs(c.vx)); c.x = Math.max(b[0] + 1.5, Math.min(b[0] + b[2] - 1.5, c.x)); c.vx *= -0.4; }
+    if (c.y < b[1] + 1.5 || c.y > b[1] + b[3] - 1.5) { c.impact = Math.max(c.impact || 0, Math.abs(c.vy)); c.y = Math.max(b[1] + 1.5, Math.min(b[1] + b[3] - 1.5, c.y)); c.vy *= -0.4; }
   }
+  takeImpact() { const v = this.car.impact || 0; this.car.impact = 0; return Math.round(v * 10) / 10; }
   settleRpm(dt, target, throttle) {
     const c = this.car, S = this.spec;
-    c.rpm += (Math.max(S.idle, Math.min(S.redline, target)) - c.rpm) * (1 - Math.exp(-10 * dt));
+    target = Math.max(S.idle, Math.min(S.redline, target));
+    c.rpm += (target - c.rpm) * (1 - Math.exp(-(target > c.rpm ? 16 : 8) * dt));   // quick to rise, slower to fall
     if (throttle > 0.5 && c.rpm > S.redline - 80) c.rpm -= Math.random() * 300;   // limiter
   }
   sliding() { return (this.car.drifting || false) && this.car.speed > 4; }
@@ -283,6 +291,7 @@ class PracticeRace {
     return { t: 'fb', a: c.steer / PracticeRace.TUNE.maxSteer, d: c.drifting ? 1 : 0, v: Math.round(c.speed * 3.6),
       sl: Math.round(c.slip), st: this.state, cd: this.state === 1 ? Math.ceil(3 - this.stateTime) : 0,
       lap: Math.min(this.laps, Math.max(1, this.lapsDone + 1)), laps: this.laps, pos: 1, n: 1, fin: this.finishTime ? 1 : 0,
+      hit: this.takeImpact(), og: c.grass ? 1 : 0,
       rpm: Math.round(c.rpm), gr: (c.vx * Math.cos(c.r) + c.vy * Math.sin(c.r)) < -0.5 ? -1 : c.gear };
   }
   saveRecords() {

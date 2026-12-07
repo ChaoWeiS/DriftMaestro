@@ -1,0 +1,8 @@
+{
+ "squeal": "tyre_squeal.wav",
+ "crash": [
+  "crash_1.wav",
+  "crash_2.wav",
+  "crash_3.wav"
+ ]
+}

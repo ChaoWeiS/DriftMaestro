@@ -2,7 +2,7 @@
  "rate": 32000,
  "source": "assets/audio/source/dyno_turbo.mp3",
  "idle": {
-  "file": "rec_idle.wav",
+  "file": null,
   "rpm": 1015.6
  },
  "on": [

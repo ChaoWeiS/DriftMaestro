@@ -418,6 +418,7 @@ func _hit_wall(car: DriftCar, pos: Vector2, idx: int, limit: float) -> void:
 	car.position = (c + out * limit) * DriftCar.METRE
 	var v_out := car.velocity.dot(out)
 	if v_out > 0.0:
+		car.add_impact(v_out)
 		car.velocity -= out * v_out * 1.3          # bounce back 30%
 		car.velocity *= 0.9                        # scraping the wall
 		car.yaw_rate *= 0.6
@@ -595,6 +596,8 @@ func _collide_cars() -> void:
 					b.position += n * push * DriftCar.METRE
 					var rel := (b.velocity - a.velocity).dot(n)
 					if rel < 0.0:
+						a.add_impact(-rel)
+						b.add_impact(-rel)
 						var impulse := -(1.0 + BOUNCE) * rel * 0.5
 						a.velocity -= n * impulse
 						b.velocity += n * impulse
@@ -611,9 +614,11 @@ func _walls() -> void:
 		var p := car.position / DriftCar.METRE
 		if p.x < arena.position.x + 1.5 or p.x > arena.end.x - 1.5:
 			p.x = clampf(p.x, arena.position.x + 1.5, arena.end.x - 1.5)
+			car.add_impact(absf(car.velocity.x))
 			car.velocity.x *= -0.4
 		if p.y < arena.position.y + 1.5 or p.y > arena.end.y - 1.5:
 			p.y = clampf(p.y, arena.position.y + 1.5, arena.end.y - 1.5)
+			car.add_impact(absf(car.velocity.y))
 			car.velocity.y *= -0.4
 		car.position = p * DriftCar.METRE
 
@@ -719,6 +724,7 @@ func _update_tach_and_sound(dt: float) -> void:
 		return
 	_engine.setup()
 	_engine.update(dt, car)
+	_engine.crash(car.take_impact())
 
 
 static func _fmt_time(t: float) -> String:

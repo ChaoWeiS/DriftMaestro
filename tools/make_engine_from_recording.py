@@ -37,6 +37,7 @@ OFF_RPMS = [1100, 1550, 2050, 2700, 3300]
 SIMPLE = [((12.0, 16.0), 167.0, 3.0),    # top gear, pitch barely moving: the main sound
           ((23.5, 25.4), 370.0, 0.8)]    # turbo pull: the top of the rev range
 OFF_GAIN = 0.5
+IDLE_FROM_MAIN = True    # idle = the main loop played slower (same engine character); no separate idle loop
 LOOP_SEC = 1.5           # wanted length of each steady-pitch loop (longer = less noticeable repeat)
 XFADE = 0.12             # crossfade where the loop joins
 
@@ -237,9 +238,12 @@ if __name__ == '__main__':
     m = (t >= IDLE[0]) & (t <= IDLE[1])
     idle_hz = float(np.median(f0[m]))
     info['idle']['rpm'] = round(idle_hz * RPM_PER_HZ, 1)
-    idle_loop, _ = steady_loop(y, t, f0, IDLE, idle_hz)
-    write_wav(os.path.join(OUT, 'rec_idle.wav'), idle_loop, 0.9 / peak * 1.1)
-    print('rec_idle.wav', f'{idle_hz:.1f} Hz, {len(idle_loop) / R:.2f}s')
+    if IDLE_FROM_MAIN:
+        info['idle']['file'] = None
+    else:
+        idle_loop, _ = steady_loop(y, t, f0, IDLE, idle_hz)
+        write_wav(os.path.join(OUT, 'rec_idle.wav'), idle_loop, 0.9 / peak * 1.1)
+        print('rec_idle.wav', f'{idle_hz:.1f} Hz, {len(idle_loop) / R:.2f}s')
     if SIMPLE:
         for span, hz, sec in SIMPLE:
             loop, rng = steady_loop(y, t, f0, span, hz, sec)

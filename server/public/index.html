@@ -461,8 +461,10 @@ const EngineSound = {
     try {
       this.info = await (await fetch('/audio/engine.json')).json();
       const decode = data => new Promise((ok, no) => this.ac.decodeAudioData(data, ok, no));
-      const files = [...new Set([this.info.idle.file, ...this.info.on.map(e => e.file)])];
+      try { this.fx = await (await fetch('/audio/fx.json')).json(); } catch (e) { this.fx = null; }
+      const files = [...new Set([this.info.idle.file, ...this.info.on.map(e => e.file)].filter(Boolean))];
       if (this.info.turbo) files.push(this.info.turbo.whistle, this.info.turbo.blow_off);
+      if (this.fx) files.push(this.fx.squeal, ...this.fx.crash);
       const got = await Promise.all(files.map(async f => decode(await (await fetch('/audio/' + f)).arrayBuffer())));
       this.bufs = {}; files.forEach((f, i) => { this.bufs[f] = got[i]; });
       return true;
@@ -482,7 +484,16 @@ const EngineSound = {
       return { src, g, rpm: e.rpm };
     };
     // one set of loops, idle upwards; each plays once (two copies of a loop out of step sound smeared)
-    this.set = [info.idle, ...info.on].map(layer);
+    // (an idle entry with no file means "idle = the lowest loop played slower")
+    this.set = [info.idle, ...info.on].filter(e => e.file).map(layer);
+    if (!info.idle.file) this.set[0].rpm0 = info.idle.rpm;
+    // tyre squeal: a loop whose volume and pitch follow how hard you slide
+    if (this.fx && this.bufs[this.fx.squeal]) {
+      const src = ac.createBufferSource(), g = ac.createGain();
+      src.buffer = this.bufs[this.fx.squeal]; src.loop = true; g.gain.value = 0;
+      src.connect(g); g.connect(ac.destination); src.start(0, Math.random() * src.buffer.duration);
+      this.squeal = { src, g, level: 0 };
+    }
     // turbo: its own whistle (not through the engine's tone filter) and the blow-off valve
     this.boost = 0; this.bovReady = true;
     if (info.turbo && this.bufs[info.turbo.whistle]) {
@@ -495,13 +506,33 @@ const EngineSound = {
   // weights for the two loops either side of the sound rpm
   weights(set, r) {
     const w = set.map(() => 0);
-    if (r <= set[0].rpm) w[0] = 1;
+    if (r <= set[0].rpm) w[0] = 1;                     // below the lowest loop (incl. idle): that loop, slowed down
     else if (r >= set[set.length - 1].rpm) w[w.length - 1] = 1;
     else for (let i = 0; i < set.length - 1; i++) if (r >= set[i].rpm && r < set[i + 1].rpm) {
       const x = (r - set[i].rpm) / (set[i + 1].rpm - set[i].rpm);
       w[i] = Math.cos(x * Math.PI / 2); w[i + 1] = Math.sin(x * Math.PI / 2);
     }
     return w;
+  },
+  // how hard the tyres are sliding, 0..1 -> squeal volume and pitch
+  skid(dt, amount) {
+    if (!this.squeal) return;
+    const S = this.squeal, t = this.ac.currentTime;
+    S.level += (amount - S.level) * (1 - Math.exp(-(amount > S.level ? 14 : 6) * dt));
+    S.g.gain.setTargetAtTime(0.3 * S.level, t, 0.03);
+    S.src.playbackRate.setTargetAtTime(0.85 + 0.3 * S.level, t, 0.05);
+  },
+  // a hit of v m/s into a wall or car: louder for harder hits
+  crash(v) {
+    if (!this.fx || !this.ac || v < 1.5 || !this.set) return;
+    const now = this.ac.currentTime;
+    if (this.lastCrash && now - this.lastCrash < 0.12) return;
+    this.lastCrash = now;
+    const b = this.ac.createBufferSource(), g = this.ac.createGain();
+    b.buffer = this.bufs[this.fx.crash[Math.floor(Math.random() * this.fx.crash.length)]];
+    b.playbackRate.value = 0.85 + Math.random() * 0.3;
+    g.gain.value = Math.min(1, 0.15 + v / 14) * 0.9;
+    b.connect(g); g.connect(this.ac.destination); b.start();
   },
   update(dt, rpm, throttle) {
     if (!this.set || !this.spec) return;
@@ -544,6 +575,7 @@ const EngineSound = {
     if (this.tone) { try { this.tone.disconnect(); this.bass.disconnect(); } catch (e) {} this.tone = null; }
     if (this.turbo) { try { this.turbo.src.stop(); this.turbo.g.disconnect(); } catch (e) {} this.turbo = null; }
     if (this.set) for (const L of this.set) { try { L.src.stop(); } catch (e) {} }
+    if (this.squeal) { try { this.squeal.src.stop(); this.squeal.g.disconnect(); } catch (e) {} this.squeal = null; }
     if (this.master) { try { this.master.disconnect(); } catch (e) {} }
     this.set = null; this.master = null;
   },
@@ -1120,6 +1152,7 @@ function buzz(ms) {}   // vibration turned off (felt odd); kept as a hook
 let wasDrifting = 0, lastRumble = 0;
 const ordinal = n => { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
 function onFeedback() {
+  if (fb.hit) EngineSound.crash(fb.hit);
   $('kmh').textContent = Math.round(fb.v || 0);
   // race info: 0 lobby, 1 countdown, 2 racing, 3 results
   const st = fb.st || 0, big = $('big');
@@ -1248,9 +1281,16 @@ function frame(now) {
   if (!$('dash').classList.contains('hidden')) {
     drawView(now, dt);
     const target = fb.rpm || mySpec.idle;
-    shownRpm += (target - shownRpm) * (1 - Math.exp(-18 * dt));
+    shownRpm += (target - shownRpm) * (1 - Math.exp(-(target > shownRpm ? 30 : 18) * dt));
     drawTach(shownRpm, mySpec.redline, fb.v || 0, fb.gr || 1);
     EngineSound.update(dt, shownRpm, practice && practice.state === 3 ? 0 : input.g);
+    // tyre squeal: sliding hard, quick, on tarmac (from the TV's report, or the practice car)
+    const pc = practice && practice.car;
+    const slip = pc ? Math.abs(pc.slip) : Math.abs(fb.sl || 0), kmh = pc ? pc.speed * 3.6 : (fb.v || 0);
+    const grass = pc ? pc.grass : !!fb.og, sliding = pc ? pc.drifting : !!fb.d;
+    let skid = grass ? 0 : Math.max(0, Math.min(1, (slip - 6) / 25)) * Math.max(0, Math.min(1, (kmh / 3.6 - 3) / 12));
+    if (sliding && input.h && !grass) skid = Math.max(skid, 0.6 * Math.min(1, kmh / 40));
+    EngineSound.skid(dt, skid);
   }
   requestAnimationFrame(frame);
 }
