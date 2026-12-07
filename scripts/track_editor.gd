@@ -178,7 +178,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if mb.pressed:
 				var before := _mouse_world()
 				var f := 1.15 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.15
-				_cam.zoom = (_cam.zoom * f).clamp(Vector2(0.03, 0.03), Vector2(4, 4))
+				_cam.zoom = (_cam.zoom * f).clamp(Vector2(0.005, 0.005), Vector2(4, 4))
 				_cam.position += (before - _mouse_world()) * M
 				queue_redraw()
 		elif mb.button_index == MOUSE_BUTTON_LEFT:

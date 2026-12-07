@@ -329,6 +329,8 @@ func to_lobby() -> void:
 
 func _set_state(s: State) -> void:
 	state = s
+	if s == State.COUNTDOWN:
+		$Camera.manual = false        # a race starting: back to following the cars
 	state_time = 0.0
 	_update_controls()
 	race_state_changed.emit()
@@ -821,15 +823,15 @@ func _build_controls() -> void:
 	_controls.add_theme_constant_override("separation", 10)
 	hud.add_child(_controls)
 
-	_multi_only.append(_add_button("◀", func(): next_track(-1)))
+	_multi_only.append(_add_button("<", func(): next_track(-1)))
 	_track_label = Label.new()
 	_track_label.custom_minimum_size = Vector2(240, 0)
 	_track_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_track_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_track_label.add_theme_font_size_override("font_size", 22)
 	_controls.add_child(_track_label)
-	_multi_only.append(_add_button("▶", func(): next_track(1)))
-	_laps_buttons.append(_add_button("−", func(): _change_laps(-1)))
+	_multi_only.append(_add_button(">", func(): next_track(1)))
+	_laps_buttons.append(_add_button("-", func(): _change_laps(-1)))
 	_multi_only.append(_laps_buttons[0])
 	_laps_label = Label.new()
 	_laps_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER

@@ -92,7 +92,7 @@ func _ready() -> void:
 	opts.alignment = BoxContainer.ALIGNMENT_CENTER
 	opts.add_theme_constant_override("separation", 12)
 	_setup.add_child(opts)
-	_laps_minus = _small(opts, "−", func(): _set_laps(_laps - 1))
+	_laps_minus = _small(opts, "-", func(): _set_laps(_laps - 1))
 	_laps_label = Label.new()
 	_laps_label.custom_minimum_size = Vector2(120, 0)
 	_laps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

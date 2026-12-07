@@ -12,12 +12,40 @@ extends Camera2D
 @export var lead_secs := 1.6          ## how far ahead (in seconds of travel) to show
 @export var min_view_m := 110.0       ## smallest view width, when slow
 @export var view_per_ms := 2.4        ## extra view width per m/s of the fastest car
-@export var min_zoom := 0.05
+@export var min_zoom := 0.005           ## far enough out for a 7.5 km mountain road
 @export var max_zoom := 0.8
 @export var follow_rate := 2.2        ## how quickly the camera moves
 @export var zoom_rate := 1.2          ## how quickly it zooms (slower feels calmer)
 
 var _cars: Node2D
+## Mouse: wheel zooms (towards the pointer), drag moves the view; the camera then stays where you
+## put it until you double-click or a race starts.
+var manual := false
+var _drag := false
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not is_current():
+		return                                  # the track editor has its own camera
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+			_zoom_at(get_global_mouse_position(), 1.15 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.15)
+			manual = true
+		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.double_click:
+			manual = false                      # back to following the cars
+		elif mb.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
+			_drag = mb.pressed
+	elif event is InputEventMouseMotion and _drag:
+		position -= (event as InputEventMouseMotion).relative / zoom.x
+		manual = true
+
+
+func _zoom_at(point: Vector2, factor: float) -> void:
+	var old := zoom.x
+	var z := clampf(old * factor, min_zoom, 4.0)
+	position = point - (point - position) * (old / z)   # keep the spot under the pointer still
+	zoom = Vector2(z, z)
 
 
 func _ready() -> void:
@@ -25,6 +53,8 @@ func _ready() -> void:
 
 
 func _process(dt: float) -> void:
+	if manual:
+		return
 	const M := DriftCar.METRE
 	var cars := _cars.get_children()
 	var box: Rect2
