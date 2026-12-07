@@ -19,6 +19,13 @@
   #join { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 14px; padding: 24px; text-align: center; touch-action: manipulation; }
   #join * { touch-action: manipulation; }
+  [hidden] { display: none !important; }
+  #homeBox, #joinBox { display: flex; flex-direction: column; align-items: center; gap: 14px; width: 100%; }
+  #join button.choice { display: flex; flex-direction: column; gap: 4px; padding: 18px; text-align: center; }
+  #join button.choice small { font-size: 14px; font-weight: 500; opacity: .75; }
+  #homeJoin { background: var(--paint); color: #111; }
+  #join #practiceBtn { background: #2a2e37; color: var(--text); }
+  #homeTv { color: var(--dim); font-size: 15px; margin-top: 8px; }
   #join h1 { margin: 0 0 6px; font-size: 32px; letter-spacing: .5px; }
   #join h1 span { color: var(--paint); }
   #join p { margin: 0; color: var(--dim); font-weight: 500; }
@@ -147,7 +154,13 @@
 
 <div id="join">
   <h1>Drift<span>Maestro</span></h1>
-  <p>Join the game on the TV</p>
+  <p id="joinSub">Join the game on the TV</p>
+  <div id="homeBox">
+    <button id="homeJoin" class="choice"><b>Join a TV game</b><small>Scan the QR code on the TV, or type its code</small></button>
+    <button id="practiceBtn" class="choice"><b>Play on this phone</b><small>No TV needed. Race alone, beat your best times</small></button>
+    <a id="homeTv" href="https://chaoweis.github.io/DriftMaestro/" target="_blank" rel="noopener">On a TV or computer? Open the big-screen game</a>
+  </div>
+  <div id="joinBox" hidden>
   <input id="code" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters">
   <input id="name" maxlength="14" placeholder="Your name" autocomplete="off">
   <div id="modes">
@@ -156,7 +169,8 @@
   </div>
   <button id="go">Join</button>
   <div class="err" id="err"></div>
-  <button id="practiceBtn" class="ghost">No TV? Practice on this phone</button>
+  <button id="joinBack" class="ghost">Back</button>
+  </div>
 </div>
 
 <div id="practice" class="hidden">
@@ -472,7 +486,14 @@ function drawTrackList() {
 }
 $('lapsMinus').onclick = () => { practiceLaps = Math.max(1, practiceLaps - 1); drawTrackList(); };
 $('lapsPlus').onclick = () => { practiceLaps = Math.min(20, practiceLaps + 1); drawTrackList(); };
-$('practiceBack').onclick = () => { $('practice').classList.add('hidden'); $('join').classList.remove('hidden'); };
+$('practiceBack').onclick = () => { $('practice').classList.add('hidden'); $('join').classList.remove('hidden'); showHome(true); };
+// home screen: join a TV, or play on this phone
+function showHome(on) {
+  $('homeBox').hidden = !on; $('joinBox').hidden = on;
+  if (!soloMode) $('joinSub').textContent = on ? 'Top-down drifting. Your phone is the wheel.' : 'Join the game on the TV';
+}
+$('homeJoin').onclick = () => { showHome(false); if (!$('code').value) $('code').focus(); };
+$('joinBack').onclick = () => { $('err').textContent = ''; showHome(true); };
 $('practiceGo').onclick = async () => {
   const t = practiceTracks[practicePick];
   if (!t) return;
@@ -997,11 +1018,14 @@ function drawCar(o, isMe) {
 if (soloMode && params.get('r')) {
   setMode(soloMode);
   $('modes').style.display = 'none';
-  $('practiceBtn').style.display = 'none';
   $('code').style.display = 'none';
   $('join').querySelector('p').textContent = `Single player · ${soloMode === 'tilt' ? 'Tilt' : 'Wheel'} mode`;
   $('go').textContent = 'Start driving';
 }
+
+// opened from a TV's QR code: straight to joining; otherwise the home screen
+showHome(!params.get('r'));
+if (soloMode && params.get('r')) $('joinBack').hidden = true;
 
 // /play (or ?play): straight to racing on this phone, no TV
 if (/^\/play\/?$/.test(location.pathname) || params.has('play')) $('practiceBtn').click();
