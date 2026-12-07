@@ -131,7 +131,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify(list));
     } catch (e) { res.writeHead(500); return res.end('[]'); }
   }
-  if (p === '/') p = '/index.html';
+  if (p === '/' || p === '/play' || p === '/play/') p = '/index.html';   // /play: race on the phone alone
 
   for (const [prefix, dir] of Object.entries(STATIC_DIRS)) {
     if (!p.startsWith(prefix)) continue;

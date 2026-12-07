@@ -219,7 +219,7 @@
   </div>
 </div>
 
-<script src="practice.js"></script>
+<script src="/practice.js"></script>
 <script>
 "use strict";
 // ------------------------------------------------------------------ settings
@@ -1002,6 +1002,9 @@ if (soloMode && params.get('r')) {
   $('join').querySelector('p').textContent = `Single player · ${soloMode === 'tilt' ? 'Tilt' : 'Wheel'} mode`;
   $('go').textContent = 'Start driving';
 }
+
+// /play (or ?play): straight to racing on this phone, no TV
+if (/^\/play\/?$/.test(location.pathname) || params.has('play')) $('practiceBtn').click();
 </script>
 </body>
 </html>
