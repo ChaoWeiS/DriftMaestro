@@ -18,19 +18,19 @@
   "types": [
     {
       "id": "street", "name": "Street", "blurb": "Balanced and forgiving. A good first car.",
-      "power": 1.0, "redline": 7500, "idle": 900, "cylinders": 4, "sound_top": 5000,
+      "power": 1.0, "redline": 7500, "idle": 900, "cylinders": 4, "sound_top": 3200,
       "grip": 1.0, "drift_grip": 1.4, "drift_slip": 11, "oversteer": 1.35, "max_drift_yaw": 2.4,
       "tune": {"gearing": 0.45, "brakes": 0.5, "downforce": 0.4}
     },
     {
       "id": "drifter", "name": "Drifter", "blurb": "Loose rear end. Slides start easily and hold long.",
-      "power": 1.12, "redline": 7800, "idle": 950, "cylinders": 6, "sound_top": 5300,
+      "power": 1.12, "redline": 7800, "idle": 950, "cylinders": 6, "sound_top": 3400,
       "grip": 0.92, "drift_grip": 1.75, "drift_slip": 9, "oversteer": 1.5, "max_drift_yaw": 2.7,
       "tune": {"gearing": 0.35, "brakes": 0.4, "downforce": 0.2}
     },
     {
       "id": "racer", "name": "Racer", "blurb": "Grippy and high-revving. Fast through corners, harder to slide.",
-      "power": 1.06, "redline": 8800, "idle": 1300, "cylinders": 8, "sound_top": 5700,
+      "power": 1.06, "redline": 8800, "idle": 1300, "cylinders": 8, "sound_top": 3650,
       "grip": 1.12, "drift_grip": 1.2, "drift_slip": 13, "oversteer": 1.25, "max_drift_yaw": 2.2,
       "tune": {"gearing": 0.6, "brakes": 0.75, "downforce": 0.7}
     }

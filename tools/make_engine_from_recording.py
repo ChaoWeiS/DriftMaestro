@@ -1,15 +1,17 @@
 """Cut engine loops for DriftMaestro from a free-revving recording.
 
-The recording (assets/audio/source/supercar_revs.mp3) idles, blips the throttle
-four times and then lets the revs fall all the way back to idle. We:
+The recording (assets/audio/source/dyno_turbo.mp3, an import car on a chassis dyno)
+idles, pulls through three gears, holds a long pull in top gear with the turbo
+coming in, then lifts off and falls back to idle. We:
   1. track the engine's main pitch line through it,
   2. take rising stretches as "on throttle" and falling ones as "off throttle",
   3. around each target engine speed, warp a short stretch to one steady pitch
      (following the tracked pitch cycle by cycle), and
   4. cut a whole number of cycles and crossfade the ends so it loops cleanly.
 The game picks the two loops nearest the engine speed, pitches them to it and
-crossfades, plus on/off throttle. Pitch -> rpm: a V8 fires 4 times a turn,
-so rpm = pitch(Hz) x 15.
+crossfades, plus on/off throttle. The rpm labels are pitch x RPM_PER_HZ, chosen
+so the idle line reads ~900 rpm; the game maps each car's idle..redline onto
+idle..sound_top of these labels.
 
 Needs ffmpeg and numpy. Writes assets/audio/rec_*.wav and assets/audio/engine.json.
 """
@@ -17,20 +19,21 @@ import json, os, struct, subprocess, sys
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.join(HERE, '..', 'assets', 'audio', 'source', 'supercar_revs.mp3')
+SRC = os.path.join(HERE, '..', 'assets', 'audio', 'source', 'dyno_turbo.mp3')
 OUT = os.path.join(HERE, '..', 'assets', 'audio')
 R = 32000
-RPM_PER_HZ = 15.0
+RPM_PER_HZ = 9.0
 
 # (start, end) seconds of the stretches, read off the pitch track
-RISES = [(1.95, 2.17), (2.84, 3.22), (3.84, 4.14)]
-FALLS = [(1.20, 1.93), (2.20, 2.82), (3.26, 3.84), (4.20, 6.45)]
-IDLE = (7.0, 8.6)
-IDLE_RPM = 850.0
-ON_RPMS = [3500, 4200, 4800]
-SMOOTH_BELOW = 3000      # on throttle below this, use the long smooth loops: rasp only at high revs
-OFF_RPMS = [1300, 2000, 2700, 3400, 4100, 4600]
-LOOP_SEC = 0.7           # wanted length of each steady-pitch loop (short rising stretches give less)
+RISES = [(2.4, 4.1), (5.0, 7.2), (8.0, 10.7), (11.4, 25.5)]   # 1st, 2nd, 3rd gear, then top gear + turbo
+FALLS = [(25.65, 29.0)]                                      # lift off back to idle
+SEED = (12.0, 140, 220)  # where to start tracking: time, and the band the main line is in there
+IDLE = (0.6, 2.2)
+IDLE_RPM = 945.0         # 105 Hz x 9
+ON_RPMS = [1150, 1400, 1650, 1900, 2250, 2700, 3150, 3600]
+SMOOTH_BELOW = 0         # on throttle below this, use the off-throttle loops instead (0 = off)
+OFF_RPMS = [1100, 1550, 2050, 2700, 3300]
+LOOP_SEC = 0.7           # wanted length of each steady-pitch loop
 XFADE = 0.07             # crossfade where the loop joins (longer = smoother, no flutter)
 
 
@@ -41,25 +44,28 @@ def load():
 
 
 def track(y):
+    """Follow the main pitch line forwards and backwards from SEED."""
     N, H = 4096, 64
     win = np.hanning(N)
     freqs = np.fft.rfftfreq(N * 4, 1 / R)
-    f0, prev = [], None
-    for i in range((len(y) - N) // H):
-        S = np.abs(np.fft.rfft(y[i * H:i * H + N] * win, N * 4))
-        lo, hi = (35, 420) if prev is None else (max(35, prev * 0.85), min(450, prev * 1.18))
-        m = (freqs >= lo) & (freqs <= hi)
-        k = int(np.argmax(S * m))
-        if k < 1 or not m[k]:
-            f0.append(prev or 60.0); continue
-        a, b, c = np.log(S[k - 1:k + 2] + 1e-9)
-        den = a - 2 * b + c
-        d = float(np.clip(0.5 * (a - c) / den, -0.5, 0.5)) if den < 0 else 0.0
-        prev = (k + d) * R / (N * 4)
-        f0.append(prev)
-    t = (np.arange(len(f0)) * H + N / 2) / R
-    f0 = np.convolve(np.array(f0), np.ones(9) / 9, 'same')
-    return t, f0
+    frames = (len(y) - N) // H
+    t = (np.arange(frames) * H + N / 2) / R
+    spec = lambda i: np.abs(np.fft.rfft(y[i * H:i * H + N] * win, N * 4))
+    i0 = int(np.argmin(np.abs(t - SEED[0])))
+    S = spec(i0); m = (freqs > SEED[1]) & (freqs < SEED[2])
+    seed = freqs[int(np.argmax(S * m))]
+    f0 = np.zeros(frames)
+    for step in (1, -1):
+        f, i = seed, i0
+        while 0 <= i < frames:
+            S = spec(i); m = (freqs >= f * 0.9) & (freqs <= f * 1.1)
+            k = int(np.argmax(S * m))
+            if k > 0 and m[k]:
+                a, b, c = np.log(S[k - 1:k + 2] + 1e-9); den = a - 2 * b + c
+                d = float(np.clip(0.5 * (a - c) / den, -0.5, 0.5)) if den < 0 else 0.0
+                f = (k + d) * R / (N * 4)
+            f0[i] = f; i += step
+    return t, np.convolve(f0, np.ones(9) / 9, 'same')
 
 
 def steady_loop(y, t, f0, span, target_hz):
@@ -114,15 +120,19 @@ def write_wav(path, y, gain):
 
 
 def best_span(spans, t, f0, hz):
-    """The stretch whose pitch passes hz most comfortably (furthest from its ends)."""
+    """The stretch whose pitch passes hz most slowly (least warping), not too near its ends."""
     best, score = None, -1
     for s in spans:
         m = (t >= s[0]) & (t <= s[1])
-        lo, hi = f0[m].min(), f0[m].max()
-        if lo * 1.02 < hz < hi / 1.02:
-            sc = min(hz / lo, hi / hz)
-            if sc > score:
-                best, score = s, sc
+        ts, fs = t[m], f0[m]
+        if not (fs.min() * 1.02 < hz < fs.max() / 1.02):
+            continue
+        j = int(np.argmin(np.abs(fs - hz)))
+        a, b = max(0, j - 20), min(len(fs) - 1, j + 20)
+        rate = abs(fs[b] - fs[a]) / max(1e-3, ts[b] - ts[a]) / hz     # relative pitch change per second
+        sc = 1 / (rate + 0.05)
+        if sc > score:
+            best, score = s, sc
     return best
 
 
@@ -132,7 +142,7 @@ if __name__ == '__main__':
     peak = np.abs(y).max()
     info = {'rate': R, 'source': 'assets/audio/source/supercar_revs.mp3', 'idle': {'file': 'rec_idle.wav', 'rpm': IDLE_RPM},
             'on': [], 'off': []}
-    write_wav(os.path.join(OUT, 'rec_idle.wav'), plain_loop(y, IDLE), 0.9 / peak * 2.2)
+    write_wav(os.path.join(OUT, 'rec_idle.wav'), plain_loop(y, IDLE), 0.9 / peak * 1.1)
     for kind, rpms, spans in (('on', ON_RPMS, RISES), ('off', OFF_RPMS, FALLS)):
         for rpm in rpms:
             hz = rpm / RPM_PER_HZ

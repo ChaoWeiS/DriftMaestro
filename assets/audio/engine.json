@@ -3,58 +3,62 @@
  "source": "assets/audio/source/supercar_revs.mp3",
  "idle": {
   "file": "rec_idle.wav",
-  "rpm": 850.0
+  "rpm": 945.0
  },
  "on": [
   {
-   "file": "rec_off_1300.wav",
-   "rpm": 1300
+   "file": "rec_on_1150.wav",
+   "rpm": 1150
   },
   {
-   "file": "rec_off_2000.wav",
-   "rpm": 2000
+   "file": "rec_on_1400.wav",
+   "rpm": 1400
   },
   {
-   "file": "rec_off_2700.wav",
+   "file": "rec_on_1650.wav",
+   "rpm": 1650
+  },
+  {
+   "file": "rec_on_1900.wav",
+   "rpm": 1900
+  },
+  {
+   "file": "rec_on_2250.wav",
+   "rpm": 2250
+  },
+  {
+   "file": "rec_on_2700.wav",
    "rpm": 2700
   },
   {
-   "file": "rec_on_3500.wav",
-   "rpm": 3500
+   "file": "rec_on_3150.wav",
+   "rpm": 3150
   },
   {
-   "file": "rec_on_4200.wav",
-   "rpm": 4200
-  },
-  {
-   "file": "rec_on_4800.wav",
-   "rpm": 4800
+   "file": "rec_on_3600.wav",
+   "rpm": 3600
   }
  ],
  "off": [
   {
-   "file": "rec_off_1300.wav",
-   "rpm": 1300
+   "file": "rec_off_1100.wav",
+   "rpm": 1100
   },
   {
-   "file": "rec_off_2000.wav",
-   "rpm": 2000
+   "file": "rec_off_1550.wav",
+   "rpm": 1550
+  },
+  {
+   "file": "rec_off_2050.wav",
+   "rpm": 2050
   },
   {
    "file": "rec_off_2700.wav",
    "rpm": 2700
   },
   {
-   "file": "rec_off_3400.wav",
-   "rpm": 3400
-  },
-  {
-   "file": "rec_off_4100.wav",
-   "rpm": 4100
-  },
-  {
-   "file": "rec_off_4600.wav",
-   "rpm": 4600
+   "file": "rec_off_3300.wav",
+   "rpm": 3300
   }
  ]
 }

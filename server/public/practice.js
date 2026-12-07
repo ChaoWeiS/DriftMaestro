@@ -114,7 +114,7 @@ const CarModel = {
       drag: (c.air_drag || 0.0014) * CarModel.span(c.downforce_drag, tune.downforce, 1),
       driftGrip: ty.drift_grip || 1.4, driftSlip: ty.drift_slip || 11, oversteer: ty.oversteer || 1.35,
       maxDriftYaw: ty.max_drift_yaw || 2.4,
-      redline: ty.redline || 7500, idle: ty.idle || 900, cylinders: ty.cylinders || 4, soundTop: ty.sound_top || 5200,
+      redline: ty.redline || 7500, idle: ty.idle || 900, cylinders: ty.cylinders || 4, soundTop: ty.sound_top || 3300,
     };
   },
   torqueAt(spec, rpm) {
