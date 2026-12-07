@@ -90,7 +90,12 @@ The game connects to the hosted server (`driftmaestro-relay.onrender.com`) by de
 
 Each phone gets its own car and colour. Players can join or leave at any time, and up to 16 can play at once.
 
-**On the phone (hold it upright):**
+**Two ways to play.** Pick one when joining, and switch any time with the **Wheel ⇄ Tilt** button:
+
+- **Wheel:** hold the phone upright and turn the on-screen wheel with your thumb. Details below.
+- **Tilt:** hold the phone sideways like a steering wheel and tilt it to steer, about 40° for full lock. The gas is under your right thumb, and the brake with the handbrake above it is under your left. The view stays level with the real horizon as you tilt. If steering goes the wrong way on your phone, tap **flip tilt**. Tilt only works on the online (https) game, because phone browsers only share the motion sensor with secure pages.
+
+**Wheel mode (hold it upright):**
 
 - **Left side: steering.** Circle your thumb around the wheel to turn it, up to ¾ of a turn each way. Let go and it self-centres with the car.
 - **Right side: pedals.** How hard you press depends on where your thumb sits on the pedal: near the top is gentle, the bottom is flat out. The shading fills down to your thumb, and the pedal sinks with it.
