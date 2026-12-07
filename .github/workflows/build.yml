@@ -25,6 +25,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0     # full history: the build number is the commit count
 
       - name: Cache Godot + export templates
         id: cache
@@ -53,8 +55,8 @@ jobs:
           set -e
           GODOT=~/godot/godot
           mkdir -p build/web build/windows && touch build/.gdignore
-          SHA=${GITHUB_SHA::7}
-          sed -i "s/const BUILD := \"dev\"/const BUILD := \"$SHA\"/" scripts/net_host.gd
+          BUILD_NO=v$(git rev-list --count HEAD)
+          sed -i "s/const BUILD := \"dev\"/const BUILD := \"$BUILD_NO\"/" scripts/net_host.gd
           grep -n "const BUILD" scripts/net_host.gd
           $GODOT --headless --import || true
           # smoke test: run the game for a few seconds (menu, then straight into each

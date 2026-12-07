@@ -27,7 +27,28 @@ const { WebSocketServer } = require('ws');
 const QRCode = require('qrcode');
 
 const PORT = Number(process.env.PORT) || 8080;
-const VERSION = (process.env.RENDER_GIT_COMMIT || 'local').slice(0, 7);   // Render sets the deployed commit
+// Version shown on the TV and at /health: "v<number of commits>", the same number the game build shows.
+// From git when the history is here; otherwise asked from GitHub; otherwise the short commit id.
+const COMMIT = process.env.RENDER_GIT_COMMIT || '';
+let VERSION = COMMIT ? COMMIT.slice(0, 7) : 'local';
+try {
+  const n = require('child_process').execSync('git rev-list --count HEAD', { cwd: __dirname, stdio: ['ignore', 'pipe', 'ignore'] })
+    .toString().trim();
+  const shallow = require('child_process').execSync('git rev-parse --is-shallow-repository', { cwd: __dirname, stdio: ['ignore', 'pipe', 'ignore'] })
+    .toString().trim();
+  if (/^\d+$/.test(n) && shallow === 'false') VERSION = 'v' + n;
+} catch (e) { /* no git here */ }
+if (!VERSION.startsWith('v') && COMMIT) {
+  // GitHub: one commit per page, so the last page number is the commit count
+  require('https').get({
+    host: 'api.github.com', path: `/repos/ChaoWeiS/DriftMaestro/commits?sha=${COMMIT}&per_page=1`,
+    headers: { 'User-Agent': 'driftmaestro-relay' },
+  }, r => {
+    const m = /[?&]page=(\d+)>; rel="last"/.exec(r.headers.link || '');
+    if (m) VERSION = 'v' + m[1];
+    r.resume();
+  }).on('error', () => {});
+}
 const PUBLIC = path.join(__dirname, 'public');
 const ASSETS = path.join(__dirname, '..', 'assets');
 const TRACKS = path.join(__dirname, '..', 'tracks');
