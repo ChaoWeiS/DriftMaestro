@@ -90,6 +90,7 @@ func stop() -> void:
 func _process(dt: float) -> void:
 	if not active:
 		return
+	_panel.visible = not (game.mode == "single" and game.solo_id != "")
 	_ws.poll()
 	var state := _ws.get_ready_state()
 
@@ -131,15 +132,24 @@ func _handle(text: String) -> void:
 			game.set_player_input(String(m.id), float(m.s), int(m.k) == 1, float(m.g), float(m.b), int(m.h) == 1)
 		"join":
 			var id := String(m.id)
+			if game.mode == "single" and game.solo_id != "" and game.solo_id != id:
+				# single player already has its driver: tell this phone, then let it go
+				_send({"t": "full", "id": id, "msg": "This is a single-player game and it already has a driver."})
+				_send({"t": "kick", "id": id})
+				return
 			var car: DriftCar = game.add_player(id, String(m.get("name", "Driver")))
 			if not _net_ids.has(id):
 				_net_ids.append(id)
 			_send({"t": "assign", "id": id, "color": "#" + car.paint_color.to_html(false)})
 			_send_map(id)
+			if game.mode == "single":
+				game.solo_phone_joined(id)
 		"leave":
 			var id := String(m.id)
 			game.remove_player(id)
 			_net_ids.erase(id)
+			if game.mode == "single" and id == game.solo_id:
+				game.solo_phone_left()
 		"room":
 			room_code = String(m.code)
 			join_url = String(m.url)

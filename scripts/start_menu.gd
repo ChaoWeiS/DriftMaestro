@@ -4,7 +4,7 @@ extends CanvasLayer
 ## before the game starts. The QR code / online connection only exist in
 ## Multiplayer.
 
-signal start_single(track_file: String, laps: int, walls: bool)
+signal start_single(track_file: String, laps: int, walls: bool, use_phone: bool)
 signal start_multi(track_file: String, laps: int, walls: bool)
 signal open_editor
 
@@ -23,6 +23,10 @@ var _files: Array[String] = []
 var _picked := 0
 var _laps := 3
 var _walls := true
+var _use_phone := false
+var _controls_row: HBoxContainer
+var _keys_button: Button
+var _phone_button: Button
 var _records_label: Label
 
 
@@ -99,6 +103,22 @@ func _ready() -> void:
 		_walls = not _walls
 		_update_setup())
 
+	# single player: drive with the keyboard / gamepad here, or with a phone
+	_controls_row = HBoxContainer.new()
+	_controls_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_controls_row.add_theme_constant_override("separation", 12)
+	_setup.add_child(_controls_row)
+	var cl := Label.new()
+	cl.text = "Controls:"
+	cl.add_theme_font_size_override("font_size", 24)
+	_controls_row.add_child(cl)
+	_keys_button = _small(_controls_row, "Keyboard / gamepad", func():
+		_use_phone = false
+		_update_setup())
+	_phone_button = _small(_controls_row, "Phone (Wheel or Tilt)", func():
+		_use_phone = true
+		_update_setup())
+
 	var go_row := HBoxContainer.new()
 	go_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	go_row.add_theme_constant_override("separation", 16)
@@ -160,6 +180,11 @@ func _update_setup() -> void:
 		if i == _picked:
 			picked = c.track
 	_laps_label.text = "%d laps" % _laps
+	_controls_row.visible = _setup_for == "single"
+	_keys_button.button_pressed = not _use_phone
+	_phone_button.button_pressed = _use_phone
+	_keys_button.modulate = Color(1, 0.85, 0.3) if not _use_phone else Color(1, 1, 1, 0.6)
+	_phone_button.modulate = Color(1, 0.85, 0.3) if _use_phone else Color(1, 1, 1, 0.6)
 	var has_walls := picked != null and picked.walls > 0.0
 	_walls_button.disabled = not has_walls
 	_walls_button.text = ("Walls: on" if _walls else "Walls: off") if has_walls else "No walls"
@@ -177,7 +202,7 @@ func _on_go() -> void:
 	visible = false
 	var file := _files[_picked]
 	if _setup_for == "single":
-		start_single.emit(file, _laps, _walls)
+		start_single.emit(file, _laps, _walls, _use_phone)
 	else:
 		start_multi.emit(file, _laps, _walls)
 

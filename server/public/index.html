@@ -74,6 +74,26 @@
   .pedal .fill { position: absolute; left: 0; right: 0; top: 0; height: 0; opacity: .28; pointer-events: none; }
   #gas .fill { background: #3ad16b; } #brake .fill { background: #e8453c; }
   .pedal label { position: absolute; bottom: 8px; left: 0; right: 0; text-align: center; font-size: 12px; color: var(--dim); }
+  /* practice (no TV) */
+  #join button.ghost, #practice button.ghost { background: transparent; color: var(--dim); border: 1px solid #2f3440; font-size: 16px; padding: 12px; }
+  #practice { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px; padding: 20px; text-align: center; touch-action: manipulation; overflow-y: auto; }
+  #practice.hidden { display: none; }
+  #practice h2 { margin: 0; }
+  #practice p { margin: 0; color: var(--dim); font-weight: 500; }
+  #trackList { display: flex; flex-direction: column; gap: 8px; width: min(320px, 100%); }
+  #trackList button { padding: 14px; border-radius: 12px; border: 2px solid #2a2f3a; background: var(--panel); color: var(--text);
+    font: inherit; font-size: 17px; text-align: left; }
+  #trackList button.on { border-color: var(--paint); background: #262214; }
+  #trackList small { color: var(--dim); font-weight: 500; float: right; }
+  .lapsRow { display: flex; gap: 10px; align-items: center; justify-content: center; width: min(320px, 100%); }
+  .lapsRow button { padding: 12px 18px; border-radius: 12px; border: 0; background: #2a2e37; color: var(--text); font: inherit; font-size: 18px; }
+  .lapsRow #practiceGo { flex: 1; background: var(--paint); color: #111; }
+  #lapsText { min-width: 90px; font-size: 18px; }
+  #status button { margin: 6px; padding: 12px 20px; border-radius: 12px; border: 0; font: inherit; font-size: 17px;
+    background: #2a2e37; color: var(--text); }
+  #status button.main { background: var(--paint); color: #111; }
+
   /* mode picker on the join screen */
   #modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(320px, 100%); }
   #modes button { padding: 12px 10px; border-radius: 14px; border: 2px solid #2a2f3a; background: var(--panel); color: var(--text);
@@ -136,6 +156,16 @@
   </div>
   <button id="go">Join</button>
   <div class="err" id="err"></div>
+  <button id="practiceBtn" class="ghost">No TV? Practice on this phone</button>
+</div>
+
+<div id="practice" class="hidden">
+  <h2>Practice on this phone</h2>
+  <p>Pick a track. Wheel or Tilt is set on the previous screen.</p>
+  <div id="trackList"></div>
+  <div class="lapsRow"><button id="lapsMinus">−</button><span id="lapsText">3 laps</span><button id="lapsPlus">+</button></div>
+  <div class="lapsRow"><button id="practiceBack" class="ghost">Back</button><button id="practiceGo">Start</button></div>
+  <div class="err" id="practiceErr"></div>
 </div>
 
 <div id="dash" class="hidden">
@@ -189,6 +219,7 @@
   </div>
 </div>
 
+<script src="practice.js"></script>
 <script>
 "use strict";
 // ------------------------------------------------------------------ settings
@@ -285,6 +316,8 @@ $('mCal').onclick = () => { closeMenu(); openCalib(); };
 $('mLeave').onclick = () => { closeMenu(); leaveGame(); };
 
 function leaveGame() {
+  practice = null;
+  showStatus('');
   joined = false;                       // stops the auto-reconnect
   input.k = 0; input.g = 0; input.b = 0; input.h = 0;
   if (ws) { try { ws.close(1000, 'left'); } catch (e) {} ws = null; }
@@ -411,6 +444,80 @@ function onMotion(e) {
   tiltSeen = true;
 }
 
+// ------------------------------------------------------------------ practice on this phone (no TV)
+let practice = null;            // PracticeRace while practising
+let practiceTracks = [], practicePick = 0, practiceLaps = 3, practiceShownEnd = false;
+$('practiceBtn').onclick = async () => {
+  $('join').classList.add('hidden'); $('practice').classList.remove('hidden');
+  $('practiceErr').textContent = '';
+  if (!practiceTracks.length) {
+    try { practiceTracks = await (await fetch('/tracks/index.json')).json(); }
+    catch (e) { $('practiceErr').textContent = "Couldn't load the tracks."; }
+  }
+  drawTrackList();
+};
+function drawTrackList() {
+  const box = $('trackList'); box.innerHTML = '';
+  let recs = {}; try { recs = JSON.parse(localStorage.getItem('dm_records') || '{}'); } catch (e) {}
+  practiceTracks.forEach((t, i) => {
+    const b = document.createElement('button');
+    const r = recs[t.name];
+    b.innerHTML = `${t.name}<small>${r && r.lap ? 'best lap ' + fmtTime(r.lap) : ''}</small>`;
+    b.classList.toggle('on', i === practicePick);
+    b.onclick = () => { practicePick = i; drawTrackList(); };
+    box.appendChild(b);
+  });
+  $('lapsText').textContent = practiceLaps + (practiceLaps === 1 ? ' lap' : ' laps');
+}
+$('lapsMinus').onclick = () => { practiceLaps = Math.max(1, practiceLaps - 1); drawTrackList(); };
+$('lapsPlus').onclick = () => { practiceLaps = Math.min(20, practiceLaps + 1); drawTrackList(); };
+$('practiceBack').onclick = () => { $('practice').classList.add('hidden'); $('join').classList.remove('hidden'); };
+$('practiceGo').onclick = async () => {
+  const t = practiceTracks[practicePick];
+  if (!t) return;
+  let data;
+  try { data = await (await fetch('/tracks/' + t.file)).json(); }
+  catch (e) { $('practiceErr').textContent = "Couldn't load that track."; return; }
+  myName = $('name').value.trim() || 'You';
+  if (mode === 'tilt') startTilt();
+  startPractice(data);
+};
+function startPractice(data) {
+  practice = new PracticeRace(data, practiceLaps);
+  practiceShownEnd = false;
+  myId = 'me';
+  cars.clear(); skids.length = 0; skidNow.clear();
+  setPaint('#ffc21a');
+  setTrack(practice.mapMsg());
+  $('practice').classList.add('hidden'); $('join').classList.add('hidden'); $('dash').classList.remove('hidden');
+  $('me').textContent = myName; showStatus('');
+  setMode(mode);
+  goFullscreen();
+  if (mode === 'tilt') openCalib();
+}
+function practiceFrame(dt) {
+  if (calibStep >= 0) return;                           // hold still while calibrating
+  practice.update(dt, { s: shownSteer, k: input.k, g: input.g, b: input.b, h: input.h });
+  onWorld([practice.worldEntry('ffc21a')]);
+  fb = practice.feedback(); carSteer = fb.a;
+  onFeedback();
+  if (practice.state === 3 && !practiceShownEnd) {
+    practiceShownEnd = true;
+    const rec = practice.records || {}, nr = practice.newRecord || {};
+    showStatus(`<div><b style="font-size:28px">${fmtTime(practice.finishTime)}</b>` +
+      `${nr.race ? '<br>NEW RECORD!' : nr.lap ? '<br>New lap record!' : ''}` +
+      `<br><span style="font-size:15px;color:#c8ccd6">best lap ${fmtTime(practice.best)} · record lap ${fmtTime(rec.lap)}</span><br>` +
+      `<button class="main" data-act="again">Race again</button><button data-act="tracks">Change track</button><button data-act="leave">Leave</button></div>`);
+  }
+}
+$('status').addEventListener('click', e => {
+  const act = e.target.dataset && e.target.dataset.act;
+  if (!act || !practice) return;
+  if (act === 'again') { practice.reset(); practiceShownEnd = false; skids.length = 0; skidNow.clear(); showStatus(''); }
+  else if (act === 'tracks') { leaveGame(); $('join').classList.add('hidden'); $('practice').classList.remove('hidden'); drawTrackList(); }
+  else if (act === 'leave') leaveGame();
+});
+
 // ------------------------------------------------------------------ network
 function connect() {
   $('err').textContent = 'Connecting…';
@@ -440,6 +547,10 @@ function connect() {
         onWorld(m.c || []);
         break;
       case 'host_gone': showStatus('TV game disconnected…<br>waiting for it to come back'); break;
+      case 'full':      // single-player game that already has its driver
+        leaveGame();
+        $('err').textContent = m.msg || 'That game is full.';
+        break;
       case 'host_back': showStatus(''); break;
       case 'error':
         $('err').textContent = m.msg; ws.close(); ws = null;
@@ -567,7 +678,9 @@ function onFeedback() {
   // race info: 0 lobby, 1 countdown, 2 racing, 3 results
   const st = fb.st || 0, big = $('big');
   big.classList.remove('small');
-  if (st === 2 && !fb.fin) {
+  if (practice && st === 2) {
+    $('race').innerHTML = `Lap ${fb.lap}/${fb.laps}<small>${fmtTime(practice.raceTime)}${practice.best ? '  ·  best ' + fmtTime(practice.best) : ''}</small>`;
+  } else if (st === 2 && !fb.fin) {
     $('race').innerHTML = `P${fb.pos}<small>of ${fb.n}  ·  lap ${fb.lap}/${fb.laps}</small>`;
   } else if (st === 1) {
     $('race').innerHTML = `<small>${trackName}  ·  ${fb.laps} laps</small>`;
@@ -575,6 +688,7 @@ function onFeedback() {
     $('race').innerHTML = trackName ? `<small>${trackName}${st === 0 ? '  ·  free driving' : ''}</small>` : '';
   }
   if (st === 1) big.textContent = fb.cd || '';
+  else if (practice && st === 3) big.textContent = '';
   else if (st === 2 && fb.fin) { big.textContent = `You finished ${ordinal(fb.fin)}!`; big.classList.add('small'); }
   else if (st === 3) { big.textContent = fb.fin ? `${ordinal(fb.fin)} place` : 'Race over'; big.classList.add('small'); }
   else big.textContent = '';
@@ -668,6 +782,7 @@ function frame(now) {
   }
   drawPedals();
 
+  if (practice) practiceFrame(dt);
   if (!$('dash').classList.contains('hidden')) drawView(now, dt);
   requestAnimationFrame(frame);
 }

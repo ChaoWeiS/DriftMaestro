@@ -44,6 +44,8 @@ var state_time := 0.0               # seconds in the current state
 var race_time := 0.0
 var finishers: Array[String] = []
 var mode := ""                      # "", "single" or "multi"
+var solo_id := ""                   # single player: the one car ("solo" = keyboard/gamepad, else a phone's id)
+var solo_phone := false             # single player driven by a phone
 var _last_records := {}             # single player: which records the last race beat
 
 # keyboard test players: id -> key map
@@ -80,6 +82,8 @@ func _ready() -> void:
 		match arg:
 			"--autostart=single":
 				_start_single(track_files[0], 2, true)
+			"--autostart=single-phone":
+				_start_single(track_files[0], 2, true, true)
 			"--autostart=multi":
 				_start_multi(track_files[0], 2, true)
 				add_player("kb1", "Test car")
@@ -89,16 +93,36 @@ func _ready() -> void:
 
 
 # ---------------------------------------------------------------- modes
-func _start_single(file: String, p_laps: int, walls: bool) -> void:
+func _start_single(file: String, p_laps: int, walls: bool, use_phone: bool = false) -> void:
 	$NetHost.stop()
 	_clear_players()
 	mode = "single"
 	laps = p_laps
 	walls_on = walls
+	solo_phone = use_phone
 	reload_track_list()
 	load_track(file)
-	add_player("solo", "You", Color(1.0, 0.75, 0.1))
+	if use_phone:
+		solo_id = ""            # waiting for the phone: net_host.gd calls solo_phone_joined
+		$NetHost.start()
+	else:
+		solo_id = "solo"
+		add_player("solo", "You", Color(1.0, 0.75, 0.1))
+		start_race()
+	_apply_mode_ui()
+
+
+## Single player with a phone: the phone has joined, off we go.
+func solo_phone_joined(id: String) -> void:
+	solo_id = id
 	start_race()
+	_apply_mode_ui()
+
+
+## Single player with a phone: the phone left; wait for it (or another) to come back.
+func solo_phone_left() -> void:
+	solo_id = ""
+	to_lobby()
 	_apply_mode_ui()
 
 
@@ -135,7 +159,7 @@ func _clear_players() -> void:
 func on_editor_closed(applied: bool) -> void:
 	if mode == "":
 		if applied and track and track.path != "":
-			_start_single(track.path, laps, true)   # "Drive it!" from the menu: try it alone
+			_start_single(track.path, laps, true, false)   # "Drive it!" from the menu: try it alone
 		else:
 			_show_menu()
 
@@ -317,8 +341,8 @@ func _update_race(dt: float) -> void:
 				if players[id].finish_pos == 0:
 					everyone_done = false
 			if everyone_done or (not finishers.is_empty() and race_time - players[finishers[0]].finish_time > FINISH_GRACE):
-				if mode == "single" and players.has("solo"):
-					var me: Dictionary = players.solo
+				if mode == "single" and players.has(solo_id):
+					var me: Dictionary = players[solo_id]
 					_last_records = Records.submit(track.name, me.best, me.finish_time, laps)
 				_set_state(State.RESULTS)
 				_apply_mode_ui()
@@ -465,8 +489,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if mode == "single":
 			if event.physical_keycode == KEY_R or event.physical_keycode == KEY_F5:
-				start_race()
-				_apply_mode_ui()
+				_race_again()
 			return
 		match event.physical_keycode:
 			KEY_F1:
@@ -492,7 +515,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _read_keyboards(dt: float) -> void:
 	if mode == "single":
-		_read_solo(dt)
+		if solo_id == "solo":
+			_read_solo(dt)
 		return
 	for id in KEYBOARD:
 		if not players.has(id):
@@ -632,9 +656,15 @@ func _update_hud() -> void:
 
 
 func _update_single_hud() -> void:
-	if not players.has("solo") or track == null:
+	if track == null:
 		return
-	var me: Dictionary = players.solo
+	if not players.has(solo_id):
+		scores.text = "%s  ·  %d laps" % [track.name, laps]
+		_center.text = "Scan the QR code\nwith your phone"
+		_center.add_theme_font_size_override("font_size", 64)
+		return
+	_center.add_theme_font_size_override("font_size", 140)
+	var me: Dictionary = players[solo_id]
 	var rec := Records.get_for(track.name)
 	var lines: PackedStringArray = []
 	lines.append("%s  ·  %d laps" % [track.name, laps])
@@ -642,7 +672,7 @@ func _update_single_hud() -> void:
 		State.COUNTDOWN:
 			lines.append("Get ready…")
 		State.RACE:
-			lines.append("Lap %d/%d     %s" % [lap_display("solo"), laps, _fmt_time(race_time)])
+			lines.append("Lap %d/%d     %s" % [lap_display(solo_id), laps, _fmt_time(race_time)])
 			if me.laps >= 0:
 				lines.append("This lap  %s" % _fmt_time(race_time - me.lap_start))
 		State.RESULTS:
@@ -749,11 +779,14 @@ func _add_button(text: String, cb: Callable) -> Button:
 
 
 func _race_again() -> void:
+	if not players.has(solo_id):
+		return
 	start_race()
 	_apply_mode_ui()
 
 
 func _change_track() -> void:
+	$NetHost.stop()
 	_clear_players()
 	mode = ""
 	to_lobby()
@@ -769,8 +802,7 @@ func _change_laps(d: int) -> void:
 
 func _on_start_pressed() -> void:
 	if mode == "single":
-		start_race()
-		_apply_mode_ui()
+		_race_again()
 		return
 	match state:
 		State.LOBBY, State.RESULTS:

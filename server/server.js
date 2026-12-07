@@ -30,7 +30,9 @@ const PORT = Number(process.env.PORT) || 8080;
 const VERSION = (process.env.RENDER_GIT_COMMIT || 'local').slice(0, 7);   // Render sets the deployed commit
 const PUBLIC = path.join(__dirname, 'public');
 const ASSETS = path.join(__dirname, '..', 'assets');
+const TRACKS = path.join(__dirname, '..', 'tracks');
 const STATIC_DIRS = {
+  '/tracks/': TRACKS,
   '/car/': path.join(ASSETS, 'sprites', 'car'),
   '/ui/': path.join(ASSETS, 'ui'),
   '/': PUBLIC,
@@ -118,6 +120,16 @@ const server = http.createServer(async (req, res) => {
   if (p === '/info') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ version: VERSION, ip: HOST_IP, port: PORT, rooms: [...rooms.keys()] }));
+  }
+  if (p === '/tracks/index.json') {   // the built-in tracks, for practising on a phone
+    try {
+      const list = fs.readdirSync(TRACKS).filter(f => f.endsWith('.json')).sort().map(f => {
+        const t = JSON.parse(fs.readFileSync(path.join(TRACKS, f), 'utf8'));
+        return { file: f, name: t.name || f, walls: !!t.walls };
+      });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify(list));
+    } catch (e) { res.writeHead(500); return res.end('[]'); }
   }
   if (p === '/') p = '/index.html';
 

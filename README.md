@@ -226,3 +226,8 @@ The body is rendered from straight above with matte materials, so its lighting l
 - [ ] Lobby with names and colours; drift scoring rounds
 - [ ] Car garage: customisation saved on the phone
 - [ ] Remote play
+
+## Single player
+
+- **On the TV:** Single player → pick a track → Controls: *Keyboard / gamepad* or *Phone*. With Phone, scan the QR; the phone picks Wheel or Tilt before joining, and the race starts once it's in. Any other phone that scans gets "single player is full".
+- **Phone only (no TV):** on the phone's join page tap *No TV? Practice on this phone*, pick a track and laps, and race on the phone itself in Wheel or Tilt mode. Lap and race records are kept on the phone.

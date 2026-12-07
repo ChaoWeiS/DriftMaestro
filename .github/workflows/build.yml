@@ -60,7 +60,7 @@ jobs:
           # smoke test: run the game for a few seconds (menu, then straight into each
           # mode); fail on any script error
           : > /tmp/smoke.log
-          for MODE in "" single multi editor; do
+          for MODE in "" single single-phone multi editor; do
             echo "--- smoke: ${MODE:-menu}" | tee -a /tmp/smoke.log
             ARGS=""; [ -n "$MODE" ] && ARGS="-- --autostart=$MODE"
             timeout 60 $GODOT --headless --quit-after 420 $ARGS 2>&1 | tee -a /tmp/smoke.log || true
