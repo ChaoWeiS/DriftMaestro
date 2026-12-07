@@ -220,8 +220,7 @@ class PracticeRace {
     if (t.wallDist > 0 && sd.d > t.wallDist - 1) {           // bounce off the wall
       const ox = (c.x - sd.cx) / (sd.d || 1), oy = (c.y - sd.cy) / (sd.d || 1);
       c.x = sd.cx + ox * (t.wallDist - 1); c.y = sd.cy + oy * (t.wallDist - 1);
-      const vo = c.vx * ox + c.vy * oy;
-      if (vo > 0) { c.impact = Math.max(c.impact || 0, vo); c.vx -= ox * vo * 1.3; c.vy -= oy * vo * 1.3; c.vx *= 0.9; c.vy *= 0.9; c.yaw *= 0.6; }
+      this.glance(ox, oy);
     }
     const prev = this.idx; this.idx = idx;
     // hills: gravity along the road, projected onto the way the car points (as game.gd)
@@ -319,8 +318,25 @@ class PracticeRace {
     c.r -= c.yaw * dt;
     c.x += c.vx * dt; c.y += c.vy * dt;
     const b = this.track.bounds;                               // outer barrier
-    if (c.x < b[0] + 1.5 || c.x > b[0] + b[2] - 1.5) { c.impact = Math.max(c.impact || 0, Math.abs(c.vx)); c.x = Math.max(b[0] + 1.5, Math.min(b[0] + b[2] - 1.5, c.x)); c.vx *= -0.4; }
-    if (c.y < b[1] + 1.5 || c.y > b[1] + b[3] - 1.5) { c.impact = Math.max(c.impact || 0, Math.abs(c.vy)); c.y = Math.max(b[1] + 1.5, Math.min(b[1] + b[3] - 1.5, c.y)); c.vy *= -0.4; }
+    if (c.x < b[0] + 1.5 || c.x > b[0] + b[2] - 1.5) { this.glance(c.x < b[0] + 1.5 ? -1 : 1, 0); c.x = Math.max(b[0] + 1.5, Math.min(b[0] + b[2] - 1.5, c.x)); }
+    if (c.y < b[1] + 1.5 || c.y > b[1] + b[3] - 1.5) { this.glance(0, c.y < b[1] + 1.5 ? -1 : 1); c.y = Math.max(b[1] + 1.5, Math.min(b[1] + b[3] - 1.5, c.y)); }
+  }
+  // a wall (ox, oy = unit vector out through it): glance off and slide along (same as game.gd _glance)
+  glance(ox, oy) {
+    const c = this.car, vo = c.vx * ox + c.vy * oy;
+    if (vo <= 0) return;
+    c.impact = Math.max(c.impact || 0, vo);
+    const ax = -oy, ay = ox;
+    let va = c.vx * ax + c.vy * ay;
+    va = Math.sign(va) * Math.max(0, Math.abs(va) - 0.35 * vo);
+    c.vx = ax * va - ox * vo * 0.2; c.vy = ay * va - oy * vo * 0.2;
+    const fx = Math.cos(c.r), fy = Math.sin(c.r);
+    if (fx * ox + fy * oy > 0) {                       // nose into the wall: turn it to run along it
+      const s = fx * ax + fy * ay >= 0 ? 1 : -1, lx = ax * s, ly = ay * s;
+      const diff = Math.atan2(fx * ly - fy * lx, fx * lx + fy * ly);
+      c.r += diff * Math.min(0.6, Math.max(0, 0.25 + vo * 0.04));
+    }
+    c.yaw *= 0.8;
   }
   takeImpact() { const v = this.car.impact || 0; this.car.impact = 0; return Math.round(v * 10) / 10; }
   settleRpm(dt, target, throttle) {

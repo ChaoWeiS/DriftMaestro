@@ -450,12 +450,26 @@ func _hit_wall(car: DriftCar, pos: Vector2, idx: int, limit: float) -> void:
 	var c := track.closest_on_centre(pos, idx)
 	var out := (pos - c).normalized()
 	car.position = (c + out * limit) * DriftCar.METRE
+	_glance(car, out)
+
+
+## A car meeting a wall (out = unit vector pointing out through the wall): it glances off and
+## slides along it. Speed is lost in proportion to how hard it hit, never just for touching,
+## and a car pointing into the wall is turned towards the wall's line so it doesn't jam.
+func _glance(car: DriftCar, out: Vector2) -> void:
 	var v_out := car.velocity.dot(out)
-	if v_out > 0.0:
-		car.add_impact(v_out)
-		car.velocity -= out * v_out * 1.3          # bounce back 30%
-		car.velocity *= 0.9                        # scraping the wall
-		car.yaw_rate *= 0.6
+	if v_out <= 0.0:
+		return
+	car.add_impact(v_out)
+	var along := Vector2(-out.y, out.x)
+	var v_along := car.velocity.dot(along)
+	v_along = signf(v_along) * maxf(0.0, absf(v_along) - 0.35 * v_out)   # scrape: harder hit, more lost
+	car.velocity = along * v_along - out * v_out * 0.2                    # small bounce
+	var fwd := car.forward()
+	if fwd.dot(out) > 0.0:                         # nose into the wall: turn it to run along it
+		var line := along if fwd.dot(along) >= 0.0 else -along
+		car.rotation += fwd.angle_to(line) * clampf(0.25 + v_out * 0.04, 0.0, 0.6)
+	car.yaw_rate *= 0.8
 
 
 ## Race order: finishers first, then by laps done and distance round the lap.
@@ -649,13 +663,11 @@ func _walls() -> void:
 	for car: DriftCar in cars_root.get_children():
 		var p := car.position / DriftCar.METRE
 		if p.x < arena.position.x + 1.5 or p.x > arena.end.x - 1.5:
+			_glance(car, Vector2(-1.0 if p.x < arena.position.x + 1.5 else 1.0, 0.0))
 			p.x = clampf(p.x, arena.position.x + 1.5, arena.end.x - 1.5)
-			car.add_impact(absf(car.velocity.x))
-			car.velocity.x *= -0.4
 		if p.y < arena.position.y + 1.5 or p.y > arena.end.y - 1.5:
+			_glance(car, Vector2(0.0, -1.0 if p.y < arena.position.y + 1.5 else 1.0))
 			p.y = clampf(p.y, arena.position.y + 1.5, arena.end.y - 1.5)
-			car.add_impact(absf(car.velocity.y))
-			car.velocity.y *= -0.4
 		car.position = p * DriftCar.METRE
 
 
