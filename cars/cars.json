@@ -1,0 +1,38 @@
+{
+  "_about": "Car types and the tuning model, shared by the TV game (scripts/car.gd), phone practice (server/public/practice.js) and the phone garage. Tuning sliders run 0..1.",
+  "common": {
+    "ratios": [3.4, 2.2, 1.6, 1.25, 1.0],
+    "wheel_radius": 0.33,
+    "final_drive": [7.2, 4.0],
+    "power": 0.75,
+    "air_drag": 0.0014,
+    "traction": 13.5,
+    "shift_time": 0.12,
+    "_sound_top": "engine sound: each car's idle..redline is played as the recording's idle..sound_top rpm",
+    "torque": [[0, 0.55], [1000, 0.62], [2500, 0.8], [4000, 0.95], [5200, 1.0], [6500, 0.95], [7500, 0.82], [8500, 0.72], [9500, 0.6]],
+    "brake_decel": [18, 30],
+    "brake_curve": [1.6, 0.7],
+    "downforce_grip": [0.92, 1.18],
+    "downforce_drag": [0.85, 1.35]
+  },
+  "types": [
+    {
+      "id": "street", "name": "Street", "blurb": "Balanced and forgiving. A good first car.",
+      "power": 1.0, "redline": 7500, "idle": 900, "cylinders": 4, "sound_top": 5000,
+      "grip": 1.0, "drift_grip": 1.4, "drift_slip": 11, "oversteer": 1.35, "max_drift_yaw": 2.4,
+      "tune": {"gearing": 0.45, "brakes": 0.5, "downforce": 0.4}
+    },
+    {
+      "id": "drifter", "name": "Drifter", "blurb": "Loose rear end. Slides start easily and hold long.",
+      "power": 1.12, "redline": 7800, "idle": 950, "cylinders": 6, "sound_top": 5300,
+      "grip": 0.92, "drift_grip": 1.75, "drift_slip": 9, "oversteer": 1.5, "max_drift_yaw": 2.7,
+      "tune": {"gearing": 0.35, "brakes": 0.4, "downforce": 0.2}
+    },
+    {
+      "id": "racer", "name": "Racer", "blurb": "Grippy and high-revving. Fast through corners, harder to slide.",
+      "power": 1.06, "redline": 8800, "idle": 1300, "cylinders": 8, "sound_top": 5700,
+      "grip": 1.12, "drift_grip": 1.2, "drift_slip": 13, "oversteer": 1.25, "max_drift_yaw": 2.2,
+      "tune": {"gearing": 0.6, "brakes": 0.75, "downforce": 0.7}
+    }
+  ]
+}

@@ -53,12 +53,12 @@ var handbrake := false
 @export var self_centre_speed := 2.5    ## rad/s return when let go (scaled by speed)
 
 @export_group("Engine")
-@export var engine_accel := 13.0        ## m/s² at standstill
-@export var max_speed := 50.0           ## m/s (180 km/h)
+## The engine, gearbox, brakes and grip below are set by apply_tune() from cars/cars.json.
 @export var brake_decel := 24.0
 @export var reverse_max := 9.0
+@export var reverse_accel := 6.5
 @export var rolling_resist := 0.8
-@export var air_drag := 0.0035
+@export var air_drag := 0.0014
 
 @export_group("Grip")
 @export var wheelbase := 2.4
@@ -91,6 +91,30 @@ var frozen := false              ## held still (e.g. during the race countdown)
 @export var grass_engine := 0.6      ## engine power multiplier off the track
 @export var grass_drag := 0.5        ## extra slowing off the track (1/s)
 
+# ---------------------------------------------------------------- car type, gearbox, tuning
+const CARS_FILE := "res://cars/cars.json"
+static var _cars_data: Dictionary = {}
+
+var car_type_id := "street"
+var tune := {}                         ## gearing / brakes / downforce, 0..1
+var gear_ratios: Array[float] = [3.4, 2.2, 1.6, 1.25, 1.0]
+var final_drive := 5.6
+var wheel_radius := 0.33
+var engine_power := 0.75
+var traction := 13.5
+var shift_time := 0.12
+var torque_curve: Array[Vector2] = []  ## (rpm, share of peak torque)
+var redline := 7500.0
+var idle_rpm := 900.0
+var cylinders := 4
+var sound_top := 5200.0               ## engine sound: redline plays as this rpm of the recording
+var brake_curve := 1.0                 ## pedal response: >1 smooth, <1 sharp
+var grip_mul := 1.0
+var gear := 1                          ## forward gear, 1..n
+var rpm := 900.0                       ## what the rev counter and engine sound show
+var _shift_left := 0.0
+var _tuned := false
+
 var _wheels := {}
 var _body_mat: ShaderMaterial
 var _smoke: Array[CPUParticles2D] = []
@@ -100,6 +124,8 @@ var _tag: Label
 
 
 func _ready() -> void:
+	if not _tuned:
+		apply_tune("street", {})
 	_build_visuals()
 	_skid_layer = get_tree().get_first_node_in_group("skid_layer")
 	_tag = Label.new()
@@ -129,6 +155,130 @@ func set_inputs(p_steer: float, p_touching: bool, p_throttle: float, p_brake: fl
 	handbrake = p_handbrake
 
 
+static func cars_data() -> Dictionary:
+	if _cars_data.is_empty():
+		var f := FileAccess.open(CARS_FILE, FileAccess.READ)
+		if f:
+			var d = JSON.parse_string(f.get_as_text())
+			if typeof(d) == TYPE_DICTIONARY:
+				_cars_data = d
+	return _cars_data
+
+
+static func car_type(id: String) -> Dictionary:
+	var types: Array = cars_data().get("types", [])
+	for t in types:
+		if String(t.get("id", "")) == id:
+			return t
+	return types[0] if not types.is_empty() else {}
+
+
+static func _span(pair: Variant, x: float, fallback: float) -> float:
+	if typeof(pair) != TYPE_ARRAY or (pair as Array).size() < 2:
+		return fallback
+	return lerpf(float(pair[0]), float(pair[1]), x)
+
+
+## Set the car type and the player's tuning (sliders 0..1); missing values use the type's defaults.
+func apply_tune(type_id: String, p_tune: Dictionary) -> void:
+	_tuned = true
+	var c: Dictionary = cars_data().get("common", {})
+	var ty := car_type(type_id)
+	car_type_id = String(ty.get("id", "street"))
+	tune = (ty.get("tune", {}) as Dictionary).duplicate()
+	for k: String in ["gearing", "brakes", "downforce"]:
+		if p_tune.has(k):
+			tune[k] = clampf(float(p_tune[k]), 0.0, 1.0)
+	var gearing := float(tune.get("gearing", 0.5))
+	var brakes := float(tune.get("brakes", 0.5))
+	var downforce := float(tune.get("downforce", 0.4))
+	gear_ratios.clear()
+	for x in c.get("ratios", [3.4, 2.2, 1.6, 1.25, 1.0]):
+		gear_ratios.append(float(x))
+	torque_curve.clear()
+	for pt in c.get("torque", [[0, 1.0], [10000, 1.0]]):
+		torque_curve.append(Vector2(float(pt[0]), float(pt[1])))
+	wheel_radius = float(c.get("wheel_radius", 0.33))
+	final_drive = _span(c.get("final_drive"), gearing, 5.6)
+	engine_power = float(c.get("power", 0.75)) * float(ty.get("power", 1.0))
+	traction = float(c.get("traction", 13.5))
+	shift_time = float(c.get("shift_time", 0.12))
+	brake_decel = _span(c.get("brake_decel"), brakes, 24.0)
+	brake_curve = _span(c.get("brake_curve"), brakes, 1.0)
+	grip_mul = _span(c.get("downforce_grip"), downforce, 1.0) * float(ty.get("grip", 1.0))
+	air_drag = float(c.get("air_drag", 0.0014)) * _span(c.get("downforce_drag"), downforce, 1.0)
+	grip = 10.0 * grip_mul
+	max_grip_accel = 11.0 * grip_mul
+	drift_grip = float(ty.get("drift_grip", 1.4))
+	drift_slip_deg = float(ty.get("drift_slip", 11.0))
+	oversteer = float(ty.get("oversteer", 1.35))
+	max_drift_yaw = float(ty.get("max_drift_yaw", 2.4))
+	redline = float(ty.get("redline", 7500))
+	idle_rpm = float(ty.get("idle", 900))
+	cylinders = int(ty.get("cylinders", 4))
+	sound_top = float(ty.get("sound_top", 5200))
+	gear = 1
+	rpm = idle_rpm
+
+
+func _torque(r: float) -> float:
+	if torque_curve.is_empty():
+		return 1.0
+	for i in range(1, torque_curve.size()):
+		var b: Vector2 = torque_curve[i]
+		if r <= b.x:
+			var a: Vector2 = torque_curve[i - 1]
+			return lerpf(a.y, b.y, (r - a.x) / maxf(1.0, b.x - a.x))
+	return torque_curve[torque_curve.size() - 1].y
+
+
+## Engine speed the road wheels would give in the current gear.
+func _wheel_rpm(v_long: float) -> float:
+	return absf(v_long) * 60.0 / (TAU * wheel_radius) * gear_ratios[gear - 1] * final_drive
+
+
+## Forward push from the engine at full throttle (m/s²), limited by what the tyres can put down.
+func _drive_accel(v_long: float, gm: float) -> float:
+	if _shift_left > 0.0:
+		return 0.0
+	var wr := _wheel_rpm(v_long)
+	if wr >= redline:
+		return 0.0   # rev limiter
+	return minf(traction * gm * grip_mul,
+			engine_power * _torque(maxf(wr, idle_rpm)) * gear_ratios[gear - 1] * final_drive)
+
+
+## Automatic gearbox, and the engine speed shown on the rev counter / heard.
+func _update_gearbox(dt: float, v_long: float) -> void:
+	if _shift_left > 0.0:
+		_shift_left -= dt
+	var wr := _wheel_rpm(v_long)
+	if _shift_left <= 0.0:
+		if gear < gear_ratios.size() and wr > redline - 250.0:
+			gear += 1
+			_shift_left = shift_time
+		elif gear > 1 and wr < redline * 0.42:
+			gear -= 1
+			_shift_left = shift_time * 0.6
+	var target := _wheel_rpm(v_long)
+	if gear == 1 and absf(v_long) < 6.0:   # clutch slipping as you pull away
+		target = maxf(target, idle_rpm + throttle * 3200.0 * (1.0 - absf(v_long) / 6.0))
+	if drifting:
+		target *= 1.0 + 0.3 * throttle      # rear wheels spinning
+	_settle_rpm(dt, target)
+
+
+func _settle_rpm(dt: float, target: float) -> void:
+	rpm = lerpf(rpm, clampf(target, idle_rpm, redline), 1.0 - exp(-10.0 * dt))
+	if throttle > 0.5 and rpm > redline - 80.0:
+		rpm -= randf() * 300.0   # bouncing off the limiter
+
+
+## Gear for the dashboard: "R" when rolling backwards.
+func gear_label() -> String:
+	return "R" if velocity.dot(forward()) < -0.5 else str(gear)
+
+
 func forward() -> Vector2:
 	return Vector2.RIGHT.rotated(rotation)
 
@@ -141,6 +291,8 @@ func step(dt: float) -> void:
 		yaw_rate = 0.0
 		speed = 0.0
 		drifting = false
+		gear = 1
+		_settle_rpm(dt, idle_rpm + throttle * (redline * 0.92 - idle_rpm))   # revving on the grid
 		_update_visuals()
 		return
 	var fwd := forward()
@@ -160,14 +312,14 @@ func step(dt: float) -> void:
 	# --- longitudinal
 	var accel := 0.0
 	var gm := grass_grip if on_grass else 1.0
+	_update_gearbox(dt, v_long)
 	if v_long > -0.5:
-		accel += throttle * engine_accel * (grass_engine if on_grass else 1.0) \
-				* (1.0 - clampf(v_long / max_speed, 0.0, 1.0))
+		accel += throttle * _drive_accel(v_long, gm) * (grass_engine if on_grass else 1.0)
 	if brake > 0.0:
 		if v_long > 0.5:
-			accel -= brake * brake_decel
+			accel -= pow(brake, brake_curve) * brake_decel
 		elif v_long > -reverse_max:
-			accel -= brake * engine_accel * 0.5   # brake when stopped = reverse
+			accel -= brake * reverse_accel   # brake when stopped = reverse
 	if handbrake:
 		accel -= signf(v_long) * brake_decel * 0.3
 	accel -= signf(v_long) * rolling_resist + v_long * absf(v_long) * air_drag
@@ -255,24 +407,26 @@ func _build_visuals() -> void:
 		var smoke := CPUParticles2D.new()
 		smoke.position = _wheels[key].position
 		smoke.emitting = false
-		smoke.amount = 28
-		smoke.lifetime = 0.9
+		smoke.amount = 48
+		smoke.lifetime = 1.3
+		smoke.texture = _puff_texture()
 		smoke.local_coords = false
 		smoke.direction = Vector2.LEFT
 		smoke.spread = 40.0
 		smoke.gravity = Vector2.ZERO
-		smoke.initial_velocity_min = 8.0
-		smoke.initial_velocity_max = 30.0
-		smoke.damping_min = 20.0
-		smoke.damping_max = 40.0
-		smoke.scale_amount_min = 6.0
-		smoke.scale_amount_max = 11.0
+		smoke.initial_velocity_min = 20.0
+		smoke.initial_velocity_max = 60.0
+		smoke.damping_min = 40.0
+		smoke.damping_max = 80.0
+		smoke.scale_amount_min = 0.45     # the puff texture is 64 px: ~0.9 m across at first
+		smoke.scale_amount_max = 0.7
 		var grow := Curve.new()
-		grow.add_point(Vector2(0, 0.4))
-		grow.add_point(Vector2(1, 1.6))
+		grow.max_value = 3.0
+		grow.add_point(Vector2(0, 1.0))
+		grow.add_point(Vector2(1, 3.0))
 		smoke.scale_amount_curve = grow
 		var fade := Gradient.new()
-		fade.set_color(0, Color(0.92, 0.92, 0.92, 0.45))
+		fade.set_color(0, Color(0.93, 0.93, 0.95, 0.5))
 		fade.set_color(1, Color(0.92, 0.92, 0.92, 0.0))
 		smoke.color_ramp = fade
 		smoke.show_behind_parent = true
@@ -291,12 +445,31 @@ func _build_visuals() -> void:
 	add_child(body)
 
 
+static var _puff: Texture2D
+
+## A soft round puff for the tyre smoke (plain particles are hard little squares).
+static func _puff_texture() -> Texture2D:
+	if _puff == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))
+		var t := GradientTexture2D.new()
+		t.gradient = g
+		t.width = 64
+		t.height = 64
+		t.fill = GradientTexture2D.FILL_RADIAL
+		t.fill_from = Vector2(0.5, 0.5)
+		t.fill_to = Vector2(1.0, 0.5)
+		_puff = t
+	return _puff
+
+
 func _update_visuals() -> void:
 	_wheels["FL"].rotation = -steer_angle
 	_wheels["FR"].rotation = -steer_angle
 	var sliding := is_sliding()
 	for smoke in _smoke:
-		smoke.emitting = sliding and speed > 7.0
+		smoke.emitting = sliding and speed > 5.0
 	_lay_skids(sliding)
 
 

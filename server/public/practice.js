@@ -91,15 +91,73 @@ const PracticeTrack = (() => {
 })();
 
 
+// ------------------------------------------------------------------ car types, gearbox and tuning
+// The same model as scripts/car.gd apply_tune(), from cars/cars.json (served at /cars/cars.json).
+const CarModel = {
+  span(pair, x, fallback) { return Array.isArray(pair) && pair.length > 1 ? pair[0] + (pair[1] - pair[0]) * x : fallback; },
+  type(data, id) { const ts = (data && data.types) || []; return ts.find(t => t.id === id) || ts[0] || {}; },
+  // everything the physics needs, from a car type and the player's sliders (0..1)
+  resolve(data, typeId, tuneIn) {
+    const c = (data && data.common) || {}, ty = CarModel.type(data, typeId);
+    const tune = Object.assign({ gearing: 0.5, brakes: 0.5, downforce: 0.4 }, ty.tune || {});
+    for (const k of ['gearing', 'brakes', 'downforce'])
+      if (tuneIn && typeof tuneIn[k] === 'number') tune[k] = Math.max(0, Math.min(1, tuneIn[k]));
+    const gripMul = CarModel.span(c.downforce_grip, tune.downforce, 1) * (ty.grip || 1);
+    return {
+      typeId: ty.id || 'street', name: ty.name || 'Street', tune,
+      ratios: c.ratios || [3.4, 2.2, 1.6, 1.25, 1.0], wheelR: c.wheel_radius || 0.33,
+      finalDrive: CarModel.span(c.final_drive, tune.gearing, 5.6),
+      power: (c.power || 0.75) * (ty.power || 1), traction: c.traction || 13.5, shiftTime: c.shift_time || 0.12,
+      torque: c.torque || [[0, 1], [10000, 1]],
+      brake: CarModel.span(c.brake_decel, tune.brakes, 24), brakeCurve: CarModel.span(c.brake_curve, tune.brakes, 1),
+      gripMul, grip: 10 * gripMul, maxGripAccel: 11 * gripMul,
+      drag: (c.air_drag || 0.0014) * CarModel.span(c.downforce_drag, tune.downforce, 1),
+      driftGrip: ty.drift_grip || 1.4, driftSlip: ty.drift_slip || 11, oversteer: ty.oversteer || 1.35,
+      maxDriftYaw: ty.max_drift_yaw || 2.4,
+      redline: ty.redline || 7500, idle: ty.idle || 900, cylinders: ty.cylinders || 4, soundTop: ty.sound_top || 5200,
+    };
+  },
+  torqueAt(spec, rpm) {
+    const t = spec.torque;
+    for (let i = 1; i < t.length; i++)
+      if (rpm <= t[i][0]) return t[i - 1][1] + (t[i][1] - t[i - 1][1]) * (rpm - t[i - 1][0]) / Math.max(1, t[i][0] - t[i - 1][0]);
+    return t[t.length - 1][1];
+  },
+  wheelRpm(spec, v, gear) { return Math.abs(v) * 60 / (2 * Math.PI * spec.wheelR) * spec.ratios[gear - 1] * spec.finalDrive; },
+  // full-throttle push in a gear at a speed (m/s²), tyre-limited; 0 past the redline
+  driveAccel(spec, v, gear, gm = 1) {
+    const wr = CarModel.wheelRpm(spec, v, gear);
+    if (wr >= spec.redline) return 0;
+    return Math.min(spec.traction * gm * spec.gripMul, spec.power * CarModel.torqueAt(spec, Math.max(wr, spec.idle)) * spec.ratios[gear - 1] * spec.finalDrive);
+  },
+  resist(spec, v) { return (v > 0 ? 0.8 : 0) + spec.drag * v * v; },
+  // a flat-out straight-line run: 0-100 km/h time and top speed (km/h)
+  performance(spec) {
+    let v = 0, t = 0, gear = 1, shift = 0, t100 = 0;
+    const dt = 1 / 60;
+    while (t < 60) {
+      if (shift > 0) shift -= dt;
+      const wr = CarModel.wheelRpm(spec, v, gear);
+      if (shift <= 0 && gear < spec.ratios.length && wr > spec.redline - 250) { gear++; shift = spec.shiftTime; }
+      const a = (shift > 0 ? 0 : CarModel.driveAccel(spec, v, gear)) - CarModel.resist(spec, v);
+      v = Math.max(0, v + a * dt); t += dt;
+      if (!t100 && v >= 100 / 3.6) t100 = t;
+    }
+    return { t100, top: v * 3.6 };
+  },
+};
+
 class PracticeRace {
-  constructor(trackData, laps) {
+  constructor(trackData, laps, spec) {
     this.track = PracticeTrack.build(trackData);
     this.laps = laps;
+    this.spec = spec || CarModel.resolve(null, 'street', {});
     this.car = this.newCar();
     this.reset();
   }
   newCar() {
-    return { x: 0, y: 0, r: 0, vx: 0, vy: 0, steer: 0, yaw: 0, drifting: false, slip: 0, speed: 0, grass: false };
+    return { x: 0, y: 0, r: 0, vx: 0, vy: 0, steer: 0, yaw: 0, drifting: false, slip: 0, speed: 0, grass: false,
+      gear: 1, rpm: (this.spec && this.spec.idle) || 900, shift: 0 };
   }
   reset() {
     const s = this.track.gridSlot(0), c = this.car;
@@ -147,8 +205,12 @@ class PracticeRace {
   }
   // car physics: a line-by-line port of scripts/car.gd step()
   step(dt, inp) {
-    const c = this.car, P = PracticeRace.TUNE;
-    if (this.state === 1) { c.vx = c.vy = c.yaw = c.speed = 0; c.drifting = false; return; }
+    const c = this.car, P = PracticeRace.TUNE, S = this.spec;
+    if (this.state === 1) {   // on the grid: you can rev it
+      c.vx = c.vy = c.yaw = c.speed = 0; c.drifting = false; c.gear = 1;
+      this.settleRpm(dt, S.idle + inp.g * (S.redline * 0.92 - S.idle), inp.g);
+      return;
+    }
     const throttle = this.state === 3 ? 0 : inp.g, brake = this.state === 3 ? 0.4 : inp.b, hand = !!inp.h;
     const fx = Math.cos(c.r), fy = Math.sin(c.r), rx = -fy, ry = fx;      // forward, car's right
     let vl = c.vx * fx + c.vy * fy, vlat = c.vx * rx + c.vy * ry;
@@ -157,23 +219,34 @@ class PracticeRace {
     if (inp.k) c.steer = moveToward(c.steer, target, P.steerSpeed * dt);
     else c.steer = moveToward(c.steer, 0, P.selfCentre * Math.min(2.5, Math.max(0.4, Math.abs(vl) / 10)) * dt);
     const gm = c.grass ? P.grassGrip : 1;
+    // automatic gearbox (same rules as car.gd _update_gearbox)
+    if (c.shift > 0) c.shift -= dt;
+    const wr = CarModel.wheelRpm(S, vl, c.gear);
+    if (c.shift <= 0) {
+      if (c.gear < S.ratios.length && wr > S.redline - 250) { c.gear++; c.shift = S.shiftTime; }
+      else if (c.gear > 1 && wr < S.redline * 0.42) { c.gear--; c.shift = S.shiftTime * 0.6; }
+    }
+    let rpmTarget = CarModel.wheelRpm(S, vl, c.gear);
+    if (c.gear === 1 && Math.abs(vl) < 6) rpmTarget = Math.max(rpmTarget, S.idle + throttle * 3200 * (1 - Math.abs(vl) / 6));
+    if (c.drifting) rpmTarget *= 1 + 0.3 * throttle;
+    this.settleRpm(dt, rpmTarget, throttle);
     let acc = 0;
-    if (vl > -0.5) acc += throttle * P.engine * (c.grass ? P.grassEngine : 1) * (1 - Math.min(1, Math.max(0, vl / P.maxSpeed)));
-    if (brake > 0) { if (vl > 0.5) acc -= brake * P.brake; else if (vl > -P.reverseMax) acc -= brake * P.engine * 0.5; }
-    if (hand) acc -= Math.sign(vl) * P.brake * 0.3;
-    acc -= Math.sign(vl) * P.rolling + vl * Math.abs(vl) * P.drag;
+    if (vl > -0.5 && c.shift <= 0) acc += throttle * CarModel.driveAccel(S, vl, c.gear, gm) * (c.grass ? P.grassEngine : 1);
+    if (brake > 0) { if (vl > 0.5) acc -= Math.pow(brake, S.brakeCurve) * S.brake; else if (vl > -P.reverseMax) acc -= brake * P.reverseAccel; }
+    if (hand) acc -= Math.sign(vl) * S.brake * 0.3;
+    acc -= Math.sign(vl) * P.rolling + vl * Math.abs(vl) * S.drag;
     if (c.grass) acc -= vl * P.grassDrag;
     let nl = vl + acc * dt;
     if (Math.sign(nl) !== Math.sign(vl) && throttle === 0 && brake === 0) nl = 0;
     vl = nl;
     const slip = Math.atan2(vlat, Math.max(Math.abs(vl), 0.5)); c.slip = slip * 180 / Math.PI;
     let ty = vl * Math.tan(c.steer) / P.wheelbase;
-    const cap = P.maxGripAccel * gm / Math.max(Math.abs(vl), 1);
+    const cap = S.maxGripAccel * gm / Math.max(Math.abs(vl), 1);
     const powerOver = throttle > 0.85 && Math.abs(inp.s) > 0.5 && vl > 8 && Math.abs(ty) > cap;
-    if (!c.drifting && (Math.abs(c.slip) > P.driftSlip || (hand && c.speed > 4) || powerOver)) c.drifting = true;
+    if (!c.drifting && (Math.abs(c.slip) > S.driftSlip || (hand && c.speed > 4) || powerOver)) c.drifting = true;
     else if (c.drifting && Math.abs(c.slip) < P.regrip && !hand) c.drifting = false;
-    let g = P.grip;
-    if (hand) g = P.handGrip; else if (c.drifting) g = P.grip * 0.5 + (P.driftGrip - P.grip * 0.5) * throttle;
+    let g = S.grip;
+    if (hand) g = P.handGrip; else if (c.drifting) g = S.grip * 0.5 + (S.driftGrip - S.grip * 0.5) * throttle;
     g *= gm;
     const sb = Math.hypot(vl, vlat), lb = vlat;
     vlat *= Math.exp(-g * dt);
@@ -181,7 +254,7 @@ class PracticeRace {
     const sa = Math.hypot(vl, vlat);
     if (sa > sb && sa > 0) { vl *= sb / sa; vlat *= sb / sa; }
     if (c.drifting) {
-      ty = Math.max(-P.maxDriftYaw, Math.min(P.maxDriftYaw, ty * P.oversteer * (hand ? 1.3 : 1)));
+      ty = Math.max(-S.maxDriftYaw, Math.min(S.maxDriftYaw, ty * S.oversteer * (hand ? 1.3 : 1)));
       c.yaw += (ty - c.yaw) * (1 - Math.exp(-3.5 * dt));
     } else {
       ty = Math.max(-cap, Math.min(cap, ty));
@@ -194,6 +267,11 @@ class PracticeRace {
     if (c.x < b[0] + 1.5 || c.x > b[0] + b[2] - 1.5) { c.x = Math.max(b[0] + 1.5, Math.min(b[0] + b[2] - 1.5, c.x)); c.vx *= -0.4; }
     if (c.y < b[1] + 1.5 || c.y > b[1] + b[3] - 1.5) { c.y = Math.max(b[1] + 1.5, Math.min(b[1] + b[3] - 1.5, c.y)); c.vy *= -0.4; }
   }
+  settleRpm(dt, target, throttle) {
+    const c = this.car, S = this.spec;
+    c.rpm += (Math.max(S.idle, Math.min(S.redline, target)) - c.rpm) * (1 - Math.exp(-10 * dt));
+    if (throttle > 0.5 && c.rpm > S.redline - 80) c.rpm -= Math.random() * 300;   // limiter
+  }
   sliding() { return (this.car.drifting || false) && this.car.speed > 4; }
   // what the dashboard needs, in the same shape the TV sends
   worldEntry(colour) {
@@ -204,7 +282,8 @@ class PracticeRace {
     const c = this.car;
     return { t: 'fb', a: c.steer / PracticeRace.TUNE.maxSteer, d: c.drifting ? 1 : 0, v: Math.round(c.speed * 3.6),
       sl: Math.round(c.slip), st: this.state, cd: this.state === 1 ? Math.ceil(3 - this.stateTime) : 0,
-      lap: Math.min(this.laps, Math.max(1, this.lapsDone + 1)), laps: this.laps, pos: 1, n: 1, fin: this.finishTime ? 1 : 0 };
+      lap: Math.min(this.laps, Math.max(1, this.lapsDone + 1)), laps: this.laps, pos: 1, n: 1, fin: this.finishTime ? 1 : 0,
+      rpm: Math.round(c.rpm), gr: (c.vx * Math.cos(c.r) + c.vy * Math.sin(c.r)) < -0.5 ? -1 : c.gear };
   }
   saveRecords() {
     let all = {};
@@ -220,9 +299,10 @@ class PracticeRace {
 }
 // same numbers as scripts/car.gd
 PracticeRace.TUNE = {
-  maxSteer: 38 * Math.PI / 180, steerSpeed: 5, selfCentre: 2.5, engine: 13, maxSpeed: 50, brake: 24, reverseMax: 9,
-  rolling: 0.8, drag: 0.0035, wheelbase: 2.4, grip: 10, driftGrip: 1.4, handGrip: 0.5, driftSlip: 11, regrip: 5,
-  oversteer: 1.35, latToFwd: 0.35, maxGripAccel: 11, maxDriftYaw: 2.4, grassGrip: 0.45, grassEngine: 0.6, grassDrag: 0.5,
+  // (engine, gearbox, brakes and grip come from the car spec: CarModel.resolve)
+  maxSteer: 38 * Math.PI / 180, steerSpeed: 5, selfCentre: 2.5, reverseMax: 9, reverseAccel: 6.5,
+  rolling: 0.8, wheelbase: 2.4, handGrip: 0.5, regrip: 5,
+  latToFwd: 0.35, grassGrip: 0.45, grassEngine: 0.6, grassDrag: 0.5,
 };
 function moveToward(v, to, d) { return Math.abs(to - v) <= d ? to : v + Math.sign(to - v) * d; }
 const fmtTime = t => !t ? '–' : `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;

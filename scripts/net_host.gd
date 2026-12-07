@@ -141,6 +141,8 @@ func _handle(text: String) -> void:
 				_send({"t": "kick", "id": id})
 				return
 			var car: DriftCar = game.add_player(id, String(m.get("name", "Driver")))
+			var tune_in = m.get("tune", {})
+			car.apply_tune(String(m.get("car", "street")), tune_in if typeof(tune_in) == TYPE_DICTIONARY else {})
 			if not _net_ids.has(id):
 				_net_ids.append(id)
 			_send({"t": "assign", "id": id, "color": "#" + car.paint_color.to_html(false)})
@@ -197,6 +199,8 @@ func _send_feedback() -> void:
 			"pos": positions.get(id, 0),
 			"n": game.players.size(),
 			"fin": p.finish_pos,
+			"rpm": roundi(car.rpm),
+			"gr": -1 if car.gear_label() == "R" else car.gear,
 		})
 
 

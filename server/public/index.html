@@ -12,6 +12,7 @@
 <link rel="apple-touch-icon" href="/wheel.png">
 <title>DriftMaestro – Controller</title>
 <style>
+  @font-face { font-family: 'Exo 2 Dash'; src: url('/fonts/exo2-800-italic.woff2') format('woff2'); font-weight: 800; font-style: italic; font-display: swap; }
   :root { --paint: #ffc21a; --bg: #0f1115; --panel: #181b22; --text: #e9ebf0; --dim: #8b91a0; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
@@ -105,6 +106,42 @@
     background: #2a2e37; color: var(--text); }
   #status button.main { background: var(--paint); color: #111; }
 
+  /* garage */
+  #garage { position: fixed; inset: 0; overflow-y: auto; padding: max(16px, env(safe-area-inset-top)) 16px 24px; touch-action: pan-y; }
+  #garage.hidden { display: none; }
+  .gStep { display: flex; flex-direction: column; align-items: center; gap: 14px; width: min(420px, 100%); margin: 0 auto; min-height: 100%; justify-content: center; }
+  .gStep h2 { margin: 6px 0 0; }
+  .gNav { display: flex; gap: 10px; width: 100%; }
+  .gNav button { flex: 1; padding: 15px; border-radius: 14px; border: 0; font: inherit; font-size: 18px; }
+  .gNav .main { flex: 2; background: var(--paint); color: #111; font-weight: 800; letter-spacing: .5px; }
+  .gNav .ghost, #tReset { background: transparent; color: var(--dim); border: 1px solid #2f3440; }
+  #tReset { padding: 9px 14px; border-radius: 10px; font: inherit; font-size: 14px; }
+  #garage #modes { width: 100%; }
+  #garage #modes button { padding: 22px 12px; }
+  #carTypes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; }
+  #carTypes button { padding: 10px 6px; border-radius: 14px; border: 2px solid #2a2f3a; background: var(--panel); color: var(--text);
+    font: inherit; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  #carTypes button.on { border-color: var(--paint); background: #262214; }
+  #carTypes img { width: 34px; height: 64px; object-fit: contain; transform: rotate(-90deg); margin: -14px 0; }
+  #carTypes b { font-size: 16px; }
+  #carTypes small { font-size: 11px; color: var(--dim); font-weight: 500; line-height: 1.25; min-height: 3.6em; }
+  #tunePanel { display: flex; flex-direction: column; gap: 12px; width: 100%; background: var(--panel); border-radius: 14px; padding: 12px 14px; }
+  .tHead { display: flex; justify-content: space-between; font-size: 15px; }
+  .tHead span { color: var(--dim); font-size: 13px; font-weight: 500; }
+  .tEnds { display: flex; justify-content: space-between; font-size: 12px; color: var(--dim); font-weight: 500; }
+  #tunePanel input[type=range] { width: 100%; accent-color: var(--paint); height: 28px; touch-action: none; }
+  #dynoBox { width: 100%; background: #090a0d; border-radius: 14px; padding: 10px 12px; border: 1px solid #1e222b; }
+  .dHead { display: flex; gap: 8px; align-items: baseline; font-size: 15px; }
+  .dHead span { color: var(--dim); font-size: 12px; font-weight: 500; }
+  #dyno { width: 100%; height: 150px; display: block; margin-top: 6px; }
+  #perf { display: flex; justify-content: space-around; font-size: 13px; color: var(--dim); margin-top: 6px; font-weight: 500; }
+  #perf b { color: var(--text); font-size: 17px; display: block; text-align: center; }
+  /* rev counter / speedo */
+  #speed { display: none; }
+  /* rev counter + speed + gear, tucked into the bottom-right corner of the road view */
+  #screen #tach { position: absolute; inset: auto; right: 6px; bottom: 6px; width: min(200px, 52%); height: 76px; pointer-events: none; }
+  body.tilt #screen #tach { right: calc(19% + max(12px, env(safe-area-inset-right)) + 10px); bottom: max(10px, env(safe-area-inset-bottom)); width: 215px; height: 80px; }
+
   /* mode picker on the join screen */
   #modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(320px, 100%); }
   #modes button { padding: 12px 10px; border-radius: 14px; border: 2px solid #2a2f3a; background: var(--panel); color: var(--text);
@@ -174,11 +211,7 @@
   <div id="joinBox" hidden>
   <input id="code" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters">
   <input id="name" maxlength="14" placeholder="Your name" autocomplete="off">
-  <div id="modes">
-    <button data-mode="wheel"><b>Wheel</b><small>Hold upright. Turn the wheel with your thumb.</small></button>
-    <button data-mode="tilt"><b>Tilt</b><small>Hold sideways. Tilt the phone to steer.</small></button>
-  </div>
-  <button id="go">Join</button>
+  <button id="go">Next</button>
   <div class="err" id="err"></div>
   <button id="joinBack" class="ghost">Back</button>
   </div>
@@ -193,11 +226,43 @@
   <div class="err" id="practiceErr"></div>
 </div>
 
+<!-- garage: how you steer, then your car and its tuning -->
+<div id="garage" class="hidden">
+  <div id="gControls" class="gStep">
+    <h2>How do you want to steer?</h2>
+    <div id="modes">
+      <button data-mode="wheel"><b>Wheel</b><small>Hold upright. Turn the wheel with your thumb.</small></button>
+      <button data-mode="tilt"><b>Tilt</b><small>Hold sideways. Tilt the phone to steer.</small></button>
+    </div>
+    <div class="gNav"><button class="ghost" data-back>Back</button><button class="main" id="gNext">Next</button></div>
+  </div>
+  <div id="gCar" class="gStep" hidden>
+    <h2>Your car</h2>
+    <div id="carTypes"></div>
+    <div id="tunePanel">
+      <div class="tRow"><div class="tHead"><b>Gearing</b><span id="tvGearing"></span></div>
+        <input type="range" id="tGearing" data-k="gearing" min="0" max="1" step="0.01">
+        <div class="tEnds"><span>Acceleration</span><span>Top speed</span></div></div>
+      <div class="tRow"><div class="tHead"><b>Brakes</b><span id="tvBrakes"></span></div>
+        <input type="range" id="tBrakes" data-k="brakes" min="0" max="1" step="0.01">
+        <div class="tEnds"><span>Smooth</span><span>Strong</span></div></div>
+      <div class="tRow"><div class="tHead"><b>Downforce</b><span id="tvDownforce"></span></div>
+        <input type="range" id="tDownforce" data-k="downforce" min="0" max="1" step="0.01">
+        <div class="tEnds"><span>Speed</span><span>Grip</span></div></div>
+    </div>
+    <div id="dynoBox"><div class="dHead"><b>Dyno</b><span>pull in each gear</span></div><canvas id="dyno"></canvas>
+      <div id="perf"></div></div>
+    <button id="tReset" class="ghost">Reset this car's tuning</button>
+    <div class="gNav"><button class="ghost" data-back>Back</button><button class="main" id="garageGo">JOIN RACE</button></div>
+  </div>
+</div>
+
 <div id="dash" class="hidden">
   <div id="screen">
     <canvas id="view"></canvas>
     <div id="tag"><i></i><span id="me"></span></div>
     <div id="speed"><span id="kmh">0</span><small>km/h</small></div>
+    <canvas id="tach"></canvas>
     <div id="driftBadge">DRIFT</div>
     <div id="race"></div>
     <div id="big"></div>
@@ -207,6 +272,7 @@
       <button id="mFull">Full screen</button>
       <button id="mMode">Switch to Tilt</button>
       <button id="mCal">Calibrate tilt</button>
+      <button id="mSound">Sound: on</button>
       <button id="mLeave">Leave game</button>
       <button id="mClose">Close</button>
     </div>
@@ -267,6 +333,257 @@ let ws = null, myId = null, roomCode = null, myName = '', joined = false;
 let paint = '#ffc21a';
 let mode = localStorage.getItem('dm_mode') === 'tilt' ? 'tilt' : 'wheel';   // 'wheel' (portrait) or 'tilt' (landscape)
 
+// ------------------------------------------------------------------ garage: controls -> car -> tuning -> go
+let carsData = null;
+const carsReady = fetch('/cars/cars.json').then(r => r.json()).then(d => { carsData = d; }).catch(() => {});
+let carId = localStorage.getItem('dm_car') || 'street';
+let tune = null;                       // this car's sliders, 0..1
+let mySpec = CarModel.resolve(null, 'street', {});
+let garageGo = null, garageFrom = null, garageSkipControls = false;
+const savedTune = id => { try { return JSON.parse(localStorage.getItem('dm_tune_' + id) || 'null'); } catch (e) { return null; } };
+function defaultTune(id) { return Object.assign({}, CarModel.type(carsData, id).tune || { gearing: 0.5, brakes: 0.5, downforce: 0.4 }); }
+// open the garage from a screen; onGo runs (inside the button tap) when they press the big button
+async function openGarage(fromEl, goLabel, onGo, skipControls) {
+  garageGo = onGo; garageFrom = fromEl; garageSkipControls = !!skipControls;
+  $('garageGo').textContent = goLabel;
+  await carsReady;
+  if (!CarModel.type(carsData, carId).id) carId = 'street';
+  fromEl.classList.add('hidden'); $('garage').classList.remove('hidden');
+  showGarageStep(skipControls ? 'car' : 'controls');
+}
+function showGarageStep(step) {
+  $('gControls').hidden = step !== 'controls';
+  $('gCar').hidden = step !== 'car';
+  $('garage').scrollTop = 0;
+  if (step === 'car') { pickCar(carId); }
+}
+function closeGarage(toEl) { $('garage').classList.add('hidden'); if (toEl) toEl.classList.remove('hidden'); }
+for (const b of document.querySelectorAll('#garage [data-back]')) b.onclick = () => {
+  if (!$('gCar').hidden && !garageSkipControls) showGarageStep('controls');
+  else closeGarage(garageFrom);
+};
+$('gNext').onclick = () => showGarageStep('car');
+function pickCar(id) {
+  carId = id; localStorage.setItem('dm_car', id);
+  tune = Object.assign(defaultTune(id), savedTune(id) || {});
+  const box = $('carTypes'); box.innerHTML = '';
+  for (const t of (carsData && carsData.types) || []) {
+    const b = document.createElement('button');
+    b.className = t.id === carId ? 'on' : '';
+    b.innerHTML = `<img src="${paintedBodyURL()}" alt=""><b>${t.name}</b><small>${t.blurb}</small>`;
+    b.onclick = () => pickCar(t.id);
+    box.appendChild(b);
+  }
+  for (const el of document.querySelectorAll('#tunePanel input')) el.value = tune[el.dataset.k];
+  tuneChanged();
+}
+for (const el of document.querySelectorAll('#tunePanel input')) el.oninput = () => {
+  tune[el.dataset.k] = +el.value;
+  localStorage.setItem('dm_tune_' + carId, JSON.stringify(tune));
+  tuneChanged();
+};
+$('tReset').onclick = () => { localStorage.removeItem('dm_tune_' + carId); pickCar(carId); };
+function tuneChanged() {
+  mySpec = CarModel.resolve(carsData, carId, tune);
+  const pct = x => Math.round(x * 100);
+  $('tvGearing').textContent = `final drive ${mySpec.finalDrive.toFixed(2)}`;
+  $('tvBrakes').textContent = `${Math.round(mySpec.brake / 9.81 * 10) / 10} g`;
+  $('tvDownforce').textContent = `${pct(tune.downforce)}%`;
+  const perf = CarModel.performance(mySpec);
+  $('perf').innerHTML = `<div><b>${perf.t100 ? perf.t100.toFixed(1) + ' s' : '–'}</b>0–100 km/h</div>` +
+    `<div><b>${Math.round(perf.top)} km/h</b>top speed</div><div><b>${mySpec.redline}</b>redline rpm</div>`;
+  drawDyno(perf);
+}
+// the car picture on the cards: the TV's body sprite in your colour
+function paintedBodyURL() { return '/car/body.png'; }
+
+const GEAR_COLOURS = ['#22d3f5', '#3be0c0', '#ffcc33', '#ff8a2a', '#ff3b30', '#ff4d8d'];
+function drawDyno(perf) {
+  const c = $('dyno'), dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (!W) return;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext('2d'); g.scale(dpr, dpr);
+  const L = 26, B = 18, vMax = 200 / 3.6, aMax = 14;
+  const X = v => L + v / vMax * (W - L - 6), Y = a => H - B - a / aMax * (H - B - 6);
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = '#1f2430'; g.lineWidth = 1; g.fillStyle = '#5d6475'; g.font = '10px system-ui';
+  for (const k of [0, 50, 100, 150, 200]) {
+    const x = X(k / 3.6); g.beginPath(); g.moveTo(x, 6); g.lineTo(x, H - B); g.stroke();
+    g.textAlign = 'center'; g.fillText(k, x, H - 5);
+  }
+  for (const a of [0, 5, 10]) { const y = Y(a); g.beginPath(); g.moveTo(L, y); g.lineTo(W - 6, y); g.stroke(); g.textAlign = 'right'; g.fillText(a, L - 4, y + 3); }
+  // drag and rolling resistance
+  g.setLineDash([4, 4]); g.strokeStyle = '#8b91a0'; g.beginPath();
+  for (let v = 0; v <= vMax; v += 0.5) { const y = Y(CarModel.resist(mySpec, v)); v ? g.lineTo(X(v), y) : g.moveTo(X(v), y); }
+  g.stroke(); g.setLineDash([]);
+  // each gear from (about) idle to the redline
+  mySpec.ratios.forEach((ratio, i) => {
+    const gear = i + 1;
+    g.strokeStyle = GEAR_COLOURS[i % GEAR_COLOURS.length]; g.lineWidth = 2.2; g.shadowColor = g.strokeStyle; g.shadowBlur = 6;
+    g.beginPath(); let pen = false, last = null;
+    for (let v = 0; v <= vMax; v += 0.25) {
+      const wr = CarModel.wheelRpm(mySpec, v, gear);
+      if (wr > mySpec.redline) break;
+      if (gear > 1 && wr < mySpec.redline * 0.4) continue;
+      const p = [X(v), Y(CarModel.driveAccel(mySpec, v, gear))];
+      pen ? g.lineTo(...p) : g.moveTo(...p); pen = true; last = p;
+    }
+    g.stroke(); g.shadowBlur = 0;
+    if (last) { g.fillStyle = g.strokeStyle; g.textAlign = 'left'; g.font = 'bold 11px system-ui'; g.fillText(gear, last[0] + 2, last[1] - 3); }
+  });
+  // top speed
+  const xt = X(perf.top / 3.6);
+  g.strokeStyle = '#ffffff55'; g.lineWidth = 1; g.beginPath(); g.moveTo(xt, 6); g.lineTo(xt, H - B); g.stroke();
+  g.fillStyle = '#c8ccd6'; g.font = '10px system-ui'; g.textAlign = xt > W - 60 ? 'right' : 'left';
+  g.fillText('top', xt + (xt > W - 60 ? -3 : 3), 14);
+}
+
+// ------------------------------------------------------------------ engine sound
+// Loops cut from a real engine recording (tools/make_engine_from_recording.py): idle, on-throttle
+// and off-throttle at several engine speeds. We play the two nearest the engine speed, pitched to it,
+// crossfaded, and blend on/off with the throttle. Each car's idle..redline maps onto the recording's
+// idle..soundTop, so high-revving cars still sound natural.
+const EngineSound = {
+  on: localStorage.getItem('dm_sound') !== 'off',
+  ac: null, info: null, bufs: null, sets: null, master: null, spec: null, token: null, load: 0,
+  // call inside a tap: phones only let sound start from one
+  start(spec) {
+    this.stop();
+    this.spec = spec;
+    if (!this.on) return;
+    try {
+      if (!this.ac) this.ac = new (window.AudioContext || window.webkitAudioContext)();
+      this.ac.resume();
+      const b = this.ac.createBufferSource();                    // a silent blip unlocks iPhone audio
+      b.buffer = this.ac.createBuffer(1, 1, 22050); b.connect(this.ac.destination); b.start(0);
+    } catch (e) { return; }
+    const token = this.token = {};
+    this.fetch().then(ok => { if (ok && this.token === token) this.build(); });
+  },
+  async fetch() {
+    if (this.bufs) return true;
+    try {
+      this.info = await (await fetch('/audio/engine.json')).json();
+      const decode = data => new Promise((ok, no) => this.ac.decodeAudioData(data, ok, no));
+      const files = [this.info.idle.file, ...this.info.on.map(e => e.file), ...this.info.off.map(e => e.file)];
+      const got = await Promise.all(files.map(async f => decode(await (await fetch('/audio/' + f)).arrayBuffer())));
+      this.bufs = {}; files.forEach((f, i) => { this.bufs[f] = got[i]; });
+      return true;
+    } catch (e) { return false; }
+  },
+  build() {
+    const ac = this.ac, info = this.info;
+    this.master = ac.createGain(); this.master.gain.value = 0;
+    this.tone = ac.createBiquadFilter(); this.tone.type = 'lowpass'; this.tone.Q.value = 0.6; this.tone.frequency.value = 900;
+    this.master.connect(this.tone); this.tone.connect(ac.destination);
+    const layer = e => {
+      const src = ac.createBufferSource(), g = ac.createGain();
+      src.buffer = this.bufs[e.file]; src.loop = true; g.gain.value = 0;
+      src.connect(g); g.connect(this.master);
+      src.start(0, Math.random() * src.buffer.duration);
+      return { src, g, rpm: e.rpm };
+    };
+    // each set runs from the idle loop up; the idle loop is shared by both
+    this.sets = { on: [info.idle, ...info.on].map(layer), off: [info.idle, ...info.off].map(layer) };
+  },
+  // weights for the two loops either side of the sound rpm
+  weights(set, r) {
+    const w = set.map(() => 0);
+    if (r <= set[0].rpm) w[0] = 1;
+    else if (r >= set[set.length - 1].rpm) w[w.length - 1] = 1;
+    else for (let i = 0; i < set.length - 1; i++) if (r >= set[i].rpm && r < set[i + 1].rpm) {
+      const x = (r - set[i].rpm) / (set[i + 1].rpm - set[i].rpm);
+      w[i] = Math.cos(x * Math.PI / 2); w[i + 1] = Math.sin(x * Math.PI / 2);
+    }
+    return w;
+  },
+  update(dt, rpm, throttle) {
+    if (!this.sets || !this.spec) return;
+    const S = this.spec, t = this.ac.currentTime, idle = this.info.idle.rpm;
+    const sr = idle + (rpm - S.idle) / Math.max(1, S.redline - S.idle) * (S.soundTop - idle);
+    this.load += (throttle - this.load) * (1 - Math.exp(-12 * dt));
+    const loads = { on: Math.sqrt(this.load), off: Math.sqrt(1 - this.load) };
+    for (const kind of ['on', 'off']) {
+      const set = this.sets[kind], w = this.weights(set, sr);
+      set.forEach((L, i) => {
+        L.g.gain.setTargetAtTime(w[i] * loads[kind], t, 0.03);
+        L.src.playbackRate.setTargetAtTime(Math.max(0.2, sr / L.rpm), t, 0.02);
+      });
+    }
+    this.master.gain.setTargetAtTime(0.5 * (0.6 + 0.4 * rpm / S.redline), t, 0.05);
+    // smooth and round low down, opening up to the full rasp near the redline
+    const x = Math.max(0, Math.min(1, (rpm - S.idle) / Math.max(1, S.redline - S.idle)));
+    this.tone.frequency.setTargetAtTime(EngineSound.cutoff(x, this.load), t, 0.05);
+  },
+  cutoff(x, load) { return 700 + 11000 * Math.pow(x, 2.2) * (0.6 + 0.4 * load); },
+  stop() {
+    this.token = null;
+    if (this.tone) { try { this.tone.disconnect(); } catch (e) {} this.tone = null; }
+    if (this.sets) for (const set of Object.values(this.sets)) for (const L of set) { try { L.src.stop(); } catch (e) {} }
+    if (this.master) { try { this.master.disconnect(); } catch (e) {} }
+    this.sets = null; this.master = null;
+  },
+  setOn(v) {
+    this.on = v; localStorage.setItem('dm_sound', v ? 'on' : 'off');
+    if (!v) this.stop(); else if (this.spec && !$('dash').classList.contains('hidden')) this.start(this.spec);
+  },
+};
+document.addEventListener('visibilitychange', () => {
+  if (!EngineSound.ac) return;
+  if (document.hidden) EngineSound.ac.suspend(); else EngineSound.ac.resume();
+});
+
+// ------------------------------------------------------------------ rev counter + speedo
+let shownRpm = 900;
+const tachCanvas = document.getElementById('tach');
+const TACH_FONT = "'Exo 2 Dash', system-ui, sans-serif";
+try { document.fonts.load(`italic 800 20px ${TACH_FONT}`); } catch (e) {}
+// The scale (1..N thousand rpm, last thousand red) follows the car's redline; revs, speed and gear are live.
+function drawTach(rpm, redline, kmh, gear) {
+  const c = tachCanvas, dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (!W) return;
+  if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+  const g = c.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  // soft dark backing so it reads over the track
+  const bg = g.createLinearGradient(0, 0, W, 0); bg.addColorStop(0, '#0000'); bg.addColorStop(0.25, '#0009'); bg.addColorStop(1, '#000c');
+  g.fillStyle = bg; g.beginPath(); g.roundRect(0, 0, W, H, 12); g.fill();
+  const N = Math.ceil(redline / 1000), segs = N * 2, red = redline - 1000;
+  const pt = u => [W * (0.04 + 0.92 * u), H * (0.5 - 0.3 * Math.pow(u, 1.15))];   // the rising bar
+  const colour = r => r >= red ? '#ff2d2d' : r < redline * 0.38 ? '#18d6ff' : r < redline * 0.55 ? '#ffc531' : '#ff8a1f';
+  g.font = `italic 800 ${Math.round(H * 0.14)}px ${TACH_FONT}`; g.textAlign = 'center';
+  for (let i = 0; i < segs; i++) {
+    const r0 = i * 500, u0 = i / segs, u1 = (i + 0.8) / segs;
+    const [x0, y0] = pt(u0), [x1, y1] = pt(u1), th = H * (0.11 + 0.07 * u0), sk = th * 0.45;
+    const lit = rpm > r0 + 60;
+    g.fillStyle = lit ? colour(r0) : '#ffffff17';
+    g.shadowColor = lit ? colour(r0) : 'transparent'; g.shadowBlur = lit ? 8 : 0;
+    g.beginPath(); g.moveTo(x0 + sk, y0 - th); g.lineTo(x1 + sk, y1 - th); g.lineTo(x1, y1); g.lineTo(x0, y0); g.closePath(); g.fill();
+    if (i % 2 === 0 && i > 0) {
+      g.shadowBlur = 0; g.fillStyle = r0 >= red ? '#ff4040' : '#d8dce4';
+      g.fillText(String(r0 / 1000), x0 + sk, y0 - th - 2);
+    }
+  }
+  g.shadowBlur = 0;
+  // bottom row, right-aligned: speed, km/h, then the gear beside it
+  const gs = H * 0.4, gx = W - gs - W * 0.03, gy = H - gs - H * 0.07;
+  const speedRight = gx - W * 0.04;
+  g.textAlign = 'right'; g.fillStyle = '#e6fbff'; g.shadowColor = '#5fe3ff'; g.shadowBlur = 10;
+  g.font = `italic 800 ${Math.round(H * 0.46)}px ${TACH_FONT}`;
+  const unitW = (g.font = `italic 800 ${Math.round(H * 0.15)}px ${TACH_FONT}`, g.measureText('km/h').width);
+  g.font = `italic 800 ${Math.round(H * 0.46)}px ${TACH_FONT}`;
+  g.fillText(String(Math.round(kmh)), speedRight - unitW - 4, H * 0.93);
+  g.shadowBlur = 0; g.fillStyle = '#9fdcff';
+  g.font = `italic 800 ${Math.round(H * 0.15)}px ${TACH_FONT}`;
+  g.fillText('km/h', speedRight, H * 0.91);
+  const hot = rpm >= red;
+  g.strokeStyle = hot ? '#ff4040' : '#ffffff80'; g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(gx + gs * 0.18, gy); g.lineTo(gx + gs, gy); g.lineTo(gx + gs * 0.82, gy + gs); g.lineTo(gx, gy + gs); g.closePath(); g.stroke();
+  g.fillStyle = hot ? '#ff4040' : '#ffffff'; g.textAlign = 'center';
+  g.font = `italic 800 ${Math.round(gs * 0.78)}px ${TACH_FONT}`;
+  g.fillText(gear === -1 ? 'R' : String(gear || 1), gx + gs * 0.5, gy + gs * 0.8);
+}
+
 // ------------------------------------------------------------------ join screen
 const params = new URLSearchParams(location.search);
 $('code').value = (params.get('r') || localStorage.getItem('dm_code') || '').toUpperCase();
@@ -286,12 +603,18 @@ $('go').onclick = () => {
   if (code.length !== 4) { $('err').textContent = 'Enter the 4-letter code from the TV'; return; }
   localStorage.setItem('dm_code', code); localStorage.setItem('dm_name', name);
   roomCode = code; myName = name;
-  if (mode === 'tilt') startTilt();     // must start from this tap (iPhones ask for permission)
-  setMode(mode);
-  if (mode === 'tilt') openCalib();     // quick level / left / right setup every time you join with tilt
-  goFullscreen();
-  connect();
+  $('err').textContent = '';
+  openGarage($('join'), 'JOIN RACE', () => {
+    closeGarage($('join'));
+    if (mode === 'tilt') startTilt();     // must start from this tap (iPhones ask for permission)
+    setMode(mode);
+    if (mode === 'tilt') openCalib();     // quick level / left / right setup every time you join with tilt
+    goFullscreen();
+    EngineSound.start(mySpec);            // also needs this tap
+    connect();
+  }, !!soloMode);
 };
+$('garageGo').onclick = () => { localStorage.setItem('dm_mode', mode); garageGo && garageGo(); };
 $('code').addEventListener('keydown', e => { if (e.key === 'Enter') $('name').focus(); });
 $('name').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
 
@@ -331,6 +654,7 @@ const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenE
 function openMenu() {
   $('mFull').textContent = isFull() ? 'Exit full screen' : 'Full screen';
   $('mFull').style.display = standalone ? 'none' : '';
+  $('mSound').textContent = 'Sound: ' + (EngineSound.on ? 'on' : 'off');
   $('mMode').textContent = mode === 'tilt' ? 'Switch to Wheel' : 'Switch to Tilt';
   menu.classList.remove('hidden');
 }
@@ -348,9 +672,11 @@ $('mFull').onclick = () => {
 };
 $('mMode').onclick = () => { closeMenu(); switchMode(); };
 $('mCal').onclick = () => { closeMenu(); openCalib(); };
+$('mSound').onclick = () => { EngineSound.setOn(!EngineSound.on); $('mSound').textContent = 'Sound: ' + (EngineSound.on ? 'on' : 'off'); };
 $('mLeave').onclick = () => { closeMenu(); leaveGame(); };
 
 function leaveGame() {
+  EngineSound.stop();
   practice = null;
   showStatus('');
   joined = false;                       // stops the auto-reconnect
@@ -535,11 +861,15 @@ $('practiceGo').onclick = async () => {
   try { data = await (await fetch('/tracks/' + t.file)).json(); }
   catch (e) { $('practiceErr').textContent = "Couldn't load that track."; return; }
   myName = $('name').value.trim() || 'You';
-  if (mode === 'tilt') startTilt();
-  startPractice(data);
+  openGarage($('practice'), 'START', () => {
+    closeGarage();
+    if (mode === 'tilt') startTilt();
+    EngineSound.start(mySpec);
+    startPractice(data);
+  });
 };
 function startPractice(data) {
-  practice = new PracticeRace(data, practiceLaps);
+  practice = new PracticeRace(data, practiceLaps, mySpec);
   practiceShownEnd = false;
   myId = 'me';
   cars.clear(); skids.length = 0; skidNow.clear(); puffs.length = 0;
@@ -578,7 +908,7 @@ $('status').addEventListener('click', e => {
 function connect() {
   $('err').textContent = 'Connecting…';
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', room: roomCode, name: myName }));
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', room: roomCode, name: myName, car: carId, tune }));
   ws.onmessage = ev => {
     let m; try { m = JSON.parse(ev.data); } catch { return; }
     switch (m.t) {
@@ -859,7 +1189,13 @@ function frame(now) {
   layoutRotation();
 
   if (practice) practiceFrame(dt);
-  if (!$('dash').classList.contains('hidden')) drawView(now, dt);
+  if (!$('dash').classList.contains('hidden')) {
+    drawView(now, dt);
+    const target = fb.rpm || mySpec.idle;
+    shownRpm += (target - shownRpm) * (1 - Math.exp(-18 * dt));
+    drawTach(shownRpm, mySpec.redline, fb.v || 0, fb.gr || 1);
+    EngineSound.update(dt, shownRpm, practice && practice.state === 3 ? 0 : input.g);
+  }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -1102,7 +1438,6 @@ function drawCar(o, isMe) {
 // single player on the TV: the mode was chosen there, so skip the picker
 if (soloMode && params.get('r')) {
   setMode(soloMode);
-  $('modes').style.display = 'none';
   $('code').style.display = 'none';
   $('join').querySelector('p').textContent = `Single player · ${soloMode === 'tilt' ? 'Tilt' : 'Wheel'} mode`;
   $('go').textContent = 'Start driving';

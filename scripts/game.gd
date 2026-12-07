@@ -481,6 +481,7 @@ func _process(dt: float) -> void:
 		_walls()
 	_update_race(dt)
 	_update_hud()
+	_update_tach_and_sound(dt)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -701,12 +702,42 @@ func _update_single_hud() -> void:
 			_center.text = ""
 
 
+var _tach: Tachometer
+var _engine: EngineAudio
+
+func _update_tach_and_sound(dt: float) -> void:
+	var car: DriftCar = null
+	if mode == "single" and solo_id != "" and players.has(solo_id):
+		car = players[solo_id].car
+	_tach.visible = car != null
+	if car == null:
+		_engine.stop()
+		return
+	_tach.show_car(car.rpm, car.redline, car.speed * 3.6, car.gear_label())
+	if solo_phone:
+		_engine.stop()   # the phone plays its own engine
+		return
+	_engine.setup()
+	_engine.update(dt, car)
+
+
 static func _fmt_time(t: float) -> String:
 	return "%d:%05.2f" % [int(t) / 60, fmod(t, 60.0)]
 
 
 func _build_controls() -> void:
 	var hud: CanvasLayer = $HUD
+	# single player on the TV: rev counter and engine sound (a phone driver gets them on the phone)
+	_tach = Tachometer.new()
+	_tach.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)   # tucked into the bottom-right corner
+	_tach.offset_left = -500
+	_tach.offset_right = -24
+	_tach.offset_top = -200
+	_tach.offset_bottom = -24
+	_tach.visible = false
+	hud.add_child(_tach)
+	_engine = EngineAudio.new()
+	add_child(_engine)
 	_center = Label.new()
 	_center.set_anchors_preset(Control.PRESET_CENTER)
 	_center.offset_left = -500

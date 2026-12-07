@@ -11,7 +11,7 @@
 //   game  -> server  {t:"host", code?}              claim a room (code = keep the old one after a reconnect)
 //   server -> game   {t:"room", code, url}
 //   phone -> server  {t:"join", room, name}
-//   server -> phone  {t:"joined", id}               server -> game {t:"join", id, name}
+//   server -> phone  {t:"joined", id}               server -> game {t:"join", id, name, car, tune}
 //   phone -> server  {t:"in", s, k, g, b, h}         steer -1..1 (+left), touching, gas, brake, handbrake
 //   server -> game   {t:"in", id, s, k, g, b, h}
 //   game  -> server  {t:..., id, ...}                anything with an id is passed to that phone
@@ -54,13 +54,15 @@ const ASSETS = path.join(__dirname, '..', 'assets');
 const TRACKS = path.join(__dirname, '..', 'tracks');
 const STATIC_DIRS = {
   '/tracks/': TRACKS,
+  '/cars/': path.join(__dirname, '..', 'cars'),
+  '/audio/': path.join(ASSETS, 'audio'),
   '/car/': path.join(ASSETS, 'sprites', 'car'),
   '/ui/': path.join(ASSETS, 'ui'),
   '/': PUBLIC,
 };
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
-  '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json',
+  '.png': 'image/png', '.woff2': 'font/woff2', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.svg': 'image/svg+xml', '.json': 'application/json',
 };
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';   // no I/O to avoid mix-ups with 1/0
 
@@ -208,7 +210,7 @@ wss.on('connection', (ws, req) => {
           .then(png => send(ws, { t: 'room', code, url, ver: VERSION, qr: png.toString('base64') }))
           .catch(() => send(ws, { t: 'room', code, url, ver: VERSION }));
         // phones that waited through a game restart: announce them again
-        for (const [id, phone] of room.phones) send(ws, { t: 'join', id, name: phone.name });
+        for (const [id, phone] of room.phones) send(ws, { t: 'join', id, name: phone.name, car: phone.car, tune: phone.tune });
         for (const phone of room.phones.values()) send(phone, { t: 'host_back' });
         console.log(`[${code}] game connected`);
       } else if (m.t === 'join') {
@@ -219,9 +221,14 @@ wss.on('connection', (ws, req) => {
         const name = String(m.name || '').replace(/[^\p{L}\p{N} _.\-!?']/gu, '').trim().slice(0, 14) || 'Driver';
         const id = 'p' + room.next++;
         ws.role = 'phone'; ws.room = code; ws.id = id; ws.name = name;
+        // the car they built in the garage: a type id and three 0..1 sliders
+        ws.car = /^[a-z0-9_]{1,16}$/.test(String(m.car || '')) ? String(m.car) : 'street';
+        const t = m.tune && typeof m.tune === 'object' ? m.tune : {};
+        ws.tune = {};
+        for (const k of ['gearing', 'brakes', 'downforce']) if (typeof t[k] === 'number') ws.tune[k] = num(t[k], 0, 1);
         room.phones.set(id, ws);
         send(ws, { t: 'joined', id, code });
-        send(room.host, { t: 'join', id, name });
+        send(room.host, { t: 'join', id, name, car: ws.car, tune: ws.tune });
         console.log(`[${code}] ${name} joined as ${id} (${room.phones.size} players)`);
       }
       return;

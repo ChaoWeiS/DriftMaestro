@@ -231,3 +231,10 @@ The body is rendered from straight above with matte materials, so its lighting l
 
 - **On the TV:** Single player → pick a track → Controls: *Keyboard / gamepad* or *Phone*. With Phone, scan the QR; the phone picks Wheel or Tilt before joining, and the race starts once it's in. Any other phone that scans gets "single player is full".
 - **Phone only (no TV):** on the phone's join page tap *No TV? Practice on this phone*, pick a track and laps, and race on the phone itself in Wheel or Tilt mode. Lap and race records are kept on the phone.
+
+## Cars, tuning and sound
+
+- **Garage (phone):** after joining (or picking a practice track) you choose Wheel or Tilt, then a car type (Street, Drifter, Racer) and tune it: *Gearing* (acceleration ↔ top speed), *Brakes* (smooth ↔ strong) and *Downforce* (speed ↔ grip). A dyno graph shows the pull in each gear, with 0–100 km/h and top speed. Everything is saved on the phone; the TV drives your car with your tune.
+- The car model (types, gearbox, torque curve, tuning ranges) lives in `cars/cars.json`, shared by the TV (`scripts/car.gd`) and phone practice (`server/public/practice.js`).
+- **Engine sound:** loops cut from a real recording (`assets/audio/source/supercar_revs.mp3`) by `tools/make_engine_from_recording.py`, pitched to the engine speed and crossfaded, smooth at low revs and raspy near the redline. The phone plays its own car; the TV plays it in keyboard/gamepad single player. Mute from the phone's ☰ menu.
+- **Rev counter:** bottom-right on the phone, and on the TV in single player. Font: Exo 2 (SIL OFL).
