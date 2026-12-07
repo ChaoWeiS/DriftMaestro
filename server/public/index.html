@@ -12,12 +12,13 @@
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
     font: 600 16px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overscroll-behavior: none; }
-  body { touch-action: none; }
+  html, body, #dash, #dash * { touch-action: none; }
   .hidden { display: none !important; }
 
   /* ---------------- join screen */
   #join { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 14px; padding: 24px; text-align: center; touch-action: auto; }
+    gap: 14px; padding: 24px; text-align: center; touch-action: manipulation; }
+  #join * { touch-action: manipulation; }
   #join h1 { margin: 0 0 6px; font-size: 32px; letter-spacing: .5px; }
   #join h1 span { color: var(--paint); }
   #join p { margin: 0; color: var(--dim); font-weight: 500; }
@@ -80,9 +81,16 @@
   #modes button b { display: block; font-size: 18px; margin-bottom: 4px; }
   #modes button small { display: block; font-size: 12px; font-weight: 500; color: var(--dim); }
   #modes button.on { border-color: var(--paint); background: #262214; }
-  #modeBtn, #flipBtn { position: absolute; z-index: 2; bottom: 10px; left: 10px; padding: 7px 12px; border-radius: 99px; border: 1px solid #fff4;
-    background: #0008; color: #fff; font: inherit; font-size: 13px; }
-  #flipBtn { left: auto; right: 10px; display: none; }
+  #menuBtn { position: absolute; z-index: 3; bottom: 10px; left: 10px; width: 44px; height: 44px; border-radius: 12px;
+    border: 1px solid #fff4; background: #000a; color: #fff; font-size: 22px; line-height: 1; }
+  #menu { position: absolute; z-index: 4; bottom: 62px; left: 10px; display: flex; flex-direction: column; gap: 6px;
+    padding: 10px; border-radius: 14px; background: #14161bf2; border: 1px solid #fff2; min-width: 190px; }
+  #menu.hidden { display: none; }
+  #menu button { padding: 11px 14px; border-radius: 10px; border: 0; background: #262a33; color: var(--text);
+    font: inherit; font-size: 16px; text-align: left; }
+  #menu #mLeave { background: #4a1f1f; }
+  #menu #mClose { background: transparent; color: var(--dim); text-align: center; }
+  body:not(.tilt) #mCal { display: none; }
 
   /* tilt calibration overlay */
   #calib { position: fixed; inset: 0; z-index: 10; background: #0f1115f2; display: flex; flex-direction: column;
@@ -101,10 +109,9 @@
   body.tilt #tiltControls { display: block; }
   body.tilt #dash { grid-template-rows: 100% 0; }
   body.tilt #cockpit { display: none; }
-  body.tilt #flipBtn { display: block; }
   body.tilt #big { top: 40%; }
-  body.tilt #modeBtn { left: max(12px, env(safe-area-inset-left)); bottom: auto; top: 24%; }
-  body.tilt #flipBtn { right: max(12px, env(safe-area-inset-right)); bottom: auto; top: 24%; }
+  body.tilt #menuBtn { left: max(12px, env(safe-area-inset-left)); bottom: auto; top: 22%; }
+  body.tilt #menu { left: max(12px, env(safe-area-inset-left)); bottom: auto; top: calc(22% + 52px); }
   body.tilt #driftBadge { top: auto; bottom: 64px; }
   #tiltLeft, #tiltRight { position: absolute; top: 36%; bottom: max(12px, env(safe-area-inset-bottom)); width: 19%;
     pointer-events: auto; display: grid; gap: 8px; }
@@ -140,8 +147,14 @@
     <div id="race"></div>
     <div id="big"></div>
     <div id="status" class="hidden"></div>
-    <button id="modeBtn">Wheel ⇄ Tilt</button>
-    <button id="flipBtn">Calibrate</button>
+    <button id="menuBtn" aria-label="Menu">☰</button>
+    <div id="menu" class="hidden">
+      <button id="mFull">Full screen</button>
+      <button id="mMode">Switch to Tilt</button>
+      <button id="mCal">Calibrate tilt</button>
+      <button id="mLeave">Leave game</button>
+      <button id="mClose">Close</button>
+    </div>
   </div>
   <div id="cockpit">
     <div id="steerZone">
@@ -244,12 +257,60 @@ function setMode(m) {
   if (document.fullscreenElement) lockOrientation();
   requestAnimationFrame(() => { resizeView(); layoutWheel(); });
 }
-$('modeBtn').onclick = () => {
+function switchMode() {
   const next = mode === 'tilt' ? 'wheel' : 'tilt';
   if (next === 'tilt') startTilt();
   setMode(next);
   if (next === 'tilt' && !cal) openCalib();
+}
+
+// ------------------------------------------------------------------ menu
+const menu = $('menu');
+const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+function openMenu() {
+  $('mFull').textContent = isFull() ? 'Exit full screen' : 'Full screen';
+  $('mMode').textContent = mode === 'tilt' ? 'Switch to Wheel' : 'Switch to Tilt';
+  menu.classList.remove('hidden');
+}
+const closeMenu = () => menu.classList.add('hidden');
+$('menuBtn').onclick = () => menu.classList.contains('hidden') ? openMenu() : closeMenu();
+$('mClose').onclick = closeMenu;
+$('mFull').onclick = () => {
+  closeMenu();
+  if (isFull()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} }
+  else goFullscreen();
 };
+$('mMode').onclick = () => { closeMenu(); switchMode(); };
+$('mCal').onclick = () => { closeMenu(); openCalib(); };
+$('mLeave').onclick = () => { closeMenu(); leaveGame(); };
+
+function leaveGame() {
+  joined = false;                       // stops the auto-reconnect
+  input.k = 0; input.g = 0; input.b = 0; input.h = 0;
+  if (ws) { try { ws.close(1000, 'left'); } catch (e) {} ws = null; }
+  closeCalib();
+  $('dash').classList.add('hidden'); $('join').classList.remove('hidden');
+  document.body.classList.remove('tilt');
+  $('err').textContent = '';
+  cars.clear(); arena = null; skids.length = 0; skidNow.clear();
+  if (isFull()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} }
+  try { screen.orientation.unlock(); } catch (e) {}
+}
+
+// ------------------------------------------------------------------ no browser zoom
+// Two thumbs on the screen can look like a pinch, and some browsers ignore the
+// page's no-zoom setting, so block pinch / double-tap zoom here as well.
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault());
+document.addEventListener('touchmove', e => {
+  if (e.touches.length > 1 || (e.scale && e.scale !== 1) || !$('dash').classList.contains('hidden')) e.preventDefault();
+}, { passive: false });
+document.addEventListener('dblclick', e => e.preventDefault());
+let lastTap = 0;
+document.addEventListener('touchend', e => {
+  const now = Date.now();
+  if (now - lastTap < 300 && !e.target.closest('input, button')) e.preventDefault();   // double-tap zoom
+  lastTap = now;
+}, { passive: false });
 
 // Tilt steering: read which way is "up" from the accelerometer and turn it
 // into a steering-wheel angle (turn the phone clockwise = steer right).
@@ -273,7 +334,6 @@ function tiltToSteer(raw) {
 }
 // how far the phone is physically turned clockwise from level, in degrees (for keeping the view level)
 const tiltClockwise = raw => { const { c, r } = calOf(); return (raw - c) * Math.sign(r - c || -1); };
-$('flipBtn').onclick = () => openCalib();
 
 let calibStep = -1, calibVals = [];
 const CALIB_TEXT = [
@@ -386,7 +446,9 @@ function connect() {
         break;
     }
   };
+  const me_ws = ws;
   ws.onclose = () => {
+    if (ws !== me_ws) return;            // an old connection (e.g. after Leave)
     if (joined) {
       joined = false;
       showStatus('Connection lost. Reconnecting…');

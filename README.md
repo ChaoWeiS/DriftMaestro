@@ -90,10 +90,12 @@ The game connects to the hosted server (`driftmaestro-relay.onrender.com`) by de
 
 Each phone gets its own car and colour. Players can join or leave at any time, and up to 16 can play at once.
 
-**Two ways to play.** Pick one when joining, and switch any time with the **Wheel ⇄ Tilt** button:
+**The ☰ menu** on the phone has **Full screen**, **Switch Wheel/Tilt**, **Calibrate tilt** and **Leave game**. The page also blocks browser pinch and double-tap zoom, which two thumbs on the screen could otherwise trigger.
+
+**Two ways to play.** Pick one when joining, and switch any time from the ☰ menu:
 
 - **Wheel:** hold the phone upright and turn the on-screen wheel with your thumb. Details below.
-- **Tilt:** hold the phone sideways like a steering wheel and tilt it to steer, about 40° for full lock. The gas is under your right thumb, and the brake with the handbrake above it is under your left. The view stays level with the real horizon as you tilt. When you join with Tilt (or tap **Calibrate**), a quick 3-tap setup asks you to hold the phone level, then turn it fully left, then fully right. That sets your centre and how far you like to turn, and handles phones whose sensors read the other way round. Tilt only works on the online (https) game, because phone browsers only share the motion sensor with secure pages.
+- **Tilt:** hold the phone sideways like a steering wheel and tilt it to steer, about 40° for full lock. The gas is under your right thumb, and the brake with the handbrake above it is under your left. The view stays level with the real horizon as you tilt. When you join with Tilt (or choose **Calibrate tilt** in the menu), a quick 3-tap setup asks you to hold the phone level, then turn it fully left, then fully right. That sets your centre and how far you like to turn, and handles phones whose sensors read the other way round. Tilt only works on the online (https) game, because phone browsers only share the motion sensor with secure pages.
 
 **Wheel mode (hold it upright):**
 
