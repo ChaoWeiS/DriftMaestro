@@ -24,7 +24,16 @@ const BUILD := "dev"
 
 var room_code := ""
 var join_url := ""
-var _ws := WebSocketPeer.new()
+var _ws := _new_socket()
+
+
+## Big buffers: a long track (Akina, with its terrain) makes a map message well over the
+## 64 KB default, which would otherwise be dropped without a word.
+static func _new_socket() -> WebSocketPeer:
+	var ws := WebSocketPeer.new()
+	ws.outbound_buffer_size = 1 << 20
+	ws.inbound_buffer_size = 1 << 20
+	return ws
 var _last_state := WebSocketPeer.STATE_CLOSED
 var _retry_in := 0.0
 var _fb_timer := 0.0
@@ -118,7 +127,7 @@ func _process(dt: float) -> void:
 		if _retry_in <= 0.0:
 			_retry_in = 2.0
 			_attempts += 1
-			_ws = WebSocketPeer.new()
+			_ws = _new_socket()
 			var err := _ws.connect_to_url(server_ws)
 			_show_offline()
 			if err != OK:

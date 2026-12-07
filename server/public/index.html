@@ -1499,9 +1499,16 @@ function drawArena() {
     if (arena.terrain) { const T = arena.terrain; ctx.drawImage(T.cv, T.x, T.y, T.w, T.h); }
     ctx.strokeStyle = '#d9dde6'; ctx.lineWidth = 0.8; ctx.strokeRect(bounds[0], bounds[1], bounds[2], bounds[3]);
   }
+  // only the road near the camera: a long track (Akina is 7.5 km) is far too much to draw every frame
+  const reach = viewMetres * Math.max(1, view.width / Math.max(1, view.height)) * 1.3 + hw + 20, r2 = reach * reach;
+  if (!arena.vis || arena.vis.length !== n) arena.vis = new Uint8Array(n);
+  const vis = arena.vis;
+  for (let i = 0; i < n; i++) { const dx = c[i][0] - camX, dy = c[i][1] - camY; vis[i] = dx * dx + dy * dy < r2 ? 1 : 0; }
+  const segs = arena.open ? n - 1 : n;                // segment i runs from sample i to i+1
+  const show = i => vis[i] || vis[(i + 1) % n];
   // kerbs (red/white, a bit wider than the road)
   for (const i of kerbs) {
-    if (arena.open && i === n - 1) continue;
+    if ((arena.open && i === n - 1) || !show(i)) continue;
     const j = (i + 1) % n;
     ctx.fillStyle = (Math.floor(i / 1) % 2) ? '#f2f2f2' : '#d92121';
     for (const s of [1, -1]) {
@@ -1516,16 +1523,23 @@ function drawArena() {
   // asphalt: the band between the two edges
   ctx.fillStyle = '#6b6e73';
   ctx.beginPath();
-  for (let i = 0; i < (arena.open ? n - 1 : n); i++) {
+  for (let i = 0; i < segs; i++) {
+    if (!show(i)) continue;
     const j = (i + 1) % n;
     ctx.moveTo(L[i][0], L[i][1]); ctx.lineTo(L[j][0], L[j][1]); ctx.lineTo(R[j][0], R[j][1]); ctx.lineTo(R[i][0], R[i][1]); ctx.closePath();
   }
   ctx.fill();
-  // white edge lines
+  // white edge lines (in runs, where the road is in view)
   ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 0.25;
   for (const E of [L, R]) {
-    ctx.beginPath(); ctx.moveTo(E[0][0], E[0][1]);
-    for (let i = 1; i <= (arena.open ? n - 1 : n); i++) ctx.lineTo(E[i % n][0], E[i % n][1]);
+    ctx.beginPath();
+    let pen = false;
+    for (let i = 0; i < segs; i++) {
+      if (!show(i)) { pen = false; continue; }
+      const j = (i + 1) % n;
+      if (!pen) { ctx.moveTo(E[i][0], E[i][1]); pen = true; }
+      ctx.lineTo(E[j][0], E[j][1]);
+    }
     ctx.stroke();
   }
   // walls: grey concrete barriers (kerbs are the red/white ones)
@@ -1536,7 +1550,7 @@ function drawArena() {
       let pen = false;
       for (let i = 0; i <= (arena.open ? seg.length - 1 : seg.length); i++) {
         const p = seg[i % seg.length];
-        if (!p) { pen = false; continue; }
+        if (!p || !vis[i % seg.length]) { pen = false; continue; }
         if (pen) ctx.lineTo(p[0], p[1]); else { ctx.moveTo(p[0], p[1]); pen = true; }
       }
       ctx.stroke();
@@ -1545,6 +1559,7 @@ function drawArena() {
   // brake marker boards (200 / 150 / 100 / 50 m before corners), upright for drivers heading in
   ctx.font = 'bold 40px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const [x, y, a, d] of arena.marks) {
+    if ((x - camX) * (x - camX) + (y - camY) * (y - camY) > r2) continue;
     ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2);
     ctx.fillStyle = '#19191e'; ctx.fillRect(-1.55, -1.05, 3.1, 2.1);
     ctx.fillStyle = '#f7f7f7'; ctx.fillRect(-1.4, -0.9, 2.8, 1.8);

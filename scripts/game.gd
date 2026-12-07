@@ -440,8 +440,7 @@ func active_walls() -> float:
 
 func toggle_walls() -> void:
 	walls_on = not walls_on
-	ground.walls = active_walls()
-	ground.queue_redraw()
+	ground.walls = active_walls()      # (redraws the road)
 	_update_controls()
 	track_changed.emit()      # phones redraw the track with/without walls
 

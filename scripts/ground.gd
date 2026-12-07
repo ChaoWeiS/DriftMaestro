@@ -9,16 +9,76 @@ const ASPHALT := Color(0.42, 0.43, 0.45)
 const KERB_MIN_CURVE := 1.0 / 70.0    # corners tighter than a 70 m radius get kerbs
 
 var track: Track
-var show_grid := true
-var walls := 0.0          ## distance from centreline to the walls (0 = none drawn)
+var show_grid := true:
+	set(v):
+		show_grid = v
+		redraw_all()
+var walls := 0.0:         ## distance from centreline to the walls (0 = none drawn)
+	set(v):
+		walls = v
+		redraw_all()
+
+## The road is drawn in pieces of this many samples (~240 m), each its own canvas item,
+## so the engine skips the pieces that are off screen (a 7.5 km mountain road is a lot to draw).
+const CHUNK := 120
+var _chunks: Array[Node2D] = []
+var _overlay: Node2D
+var _terrain_src = null
+
+
+class Piece extends Node2D:
+	var ground
+	var i0 := 0
+	var i1 := 0
+	var overlay := false
+
+	func _draw() -> void:
+		if overlay:
+			ground.draw_overlay(self)
+		else:
+			ground.draw_road(self, i0, i1)
+
+
+## Redraw the ground and every piece of road.
+func redraw_all() -> void:
+	queue_redraw()
+	for c in _chunks:
+		c.queue_redraw()
+	if _overlay:
+		_overlay.queue_redraw()
+
+
+func _rebuild_pieces() -> void:
+	for c in _chunks:
+		c.queue_free()
+	_chunks.clear()
+	if _overlay:
+		_overlay.queue_free()
+		_overlay = null
+	if track == null or track.sample_count() < 3:
+		return
+	var n := track.sample_count()
+	for i0 in range(0, n, CHUNK):
+		var c := Piece.new()
+		c.ground = self
+		c.i0 = i0
+		c.i1 = mini(i0 + CHUNK, n)
+		add_child(c)
+		_chunks.append(c)
+	_overlay = Piece.new()       # start/finish lines, grid boxes, brake boards: on top of the road
+	_overlay.ground = self
+	_overlay.overlay = true
+	add_child(_overlay)
 
 
 ## A four-cornered piece as two triangles: never fails, even where the inside
 ## of a tight corner folds over itself.
-func _quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, col: Color) -> void:
+func _quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, col: Color, ci: CanvasItem = null) -> void:
+	if ci == null:
+		ci = self
 	var cols := PackedColorArray([col, col, col])
-	draw_primitive(PackedVector2Array([a, b, c]), cols, PackedVector2Array())
-	draw_primitive(PackedVector2Array([a, c, d]), cols, PackedVector2Array())
+	ci.draw_primitive(PackedVector2Array([a, b, c]), cols, PackedVector2Array())
+	ci.draw_primitive(PackedVector2Array([a, c, d]), cols, PackedVector2Array())
 
 
 var _terrain_tex: ImageTexture
@@ -27,8 +87,11 @@ var _contours := PackedVector2Array()   # pairs of points (line segments), metre
 
 func set_track(t: Track) -> void:
 	track = t
-	_build_terrain()
-	queue_redraw()
+	if t == null or t.terrain != _terrain_src:
+		_terrain_src = t.terrain if t else null
+		_build_terrain()
+	_rebuild_pieces()
+	redraw_all()
 
 
 ## Mountain tracks: the ground's height as a shaded picture (light from the top left, higher
@@ -103,23 +166,24 @@ func _draw() -> void:
 			for q in _contours:
 				scaled.append(q * M)
 			draw_multiline(scaled, Color(0, 0, 0, 0.18), 0.35 * M)
+	# outer barrier
+	draw_rect(Rect2(b.position * M, b.size * M), Color(0.85, 0.87, 0.9), false, 0.8 * M)
 
+
+## One piece of road: the segments starting at samples i0..i1-1.
+func draw_road(ci: CanvasItem, i0: int, i1: int) -> void:
+	if track == null:
+		return
 	var n := track.sample_count()
 	var hw := track.width * 0.5
-	var left := PackedVector2Array()
-	var right := PackedVector2Array()
-	left.resize(n)
-	right.resize(n)
-	for i in n:
-		left[i] = (track.pts[i] + track.normals[i] * hw) * M
-		right[i] = (track.pts[i] - track.normals[i] * hw) * M
+	var last := mini(i1, n - 1) if track.open else i1        # an open road has no segment back to the start
+	if last <= i0:
+		return
 
 	# kerbs first (they stick out a little past the asphalt edge)
-	for i in n:
+	for i in range(i0, last):
 		var c := track.curvature[i]
 		if absf(c) < KERB_MIN_CURVE:
-			continue
-		if track.open and i == n - 1:
 			continue
 		var j := (i + 1) % n
 		var col := Color(0.85, 0.13, 0.13) if (i / 2) % 2 == 0 else Color(0.96, 0.96, 0.96)
@@ -127,23 +191,48 @@ func _draw() -> void:
 			var o0: Vector2 = track.normals[i] * s
 			var o1: Vector2 = track.normals[j] * s
 			_quad((track.pts[i] + o0 * (hw - 0.2)) * M, (track.pts[j] + o1 * (hw - 0.2)) * M,
-				(track.pts[j] + o1 * (hw + 1.1)) * M, (track.pts[i] + o0 * (hw + 1.1)) * M, col)
+				(track.pts[j] + o1 * (hw + 1.1)) * M, (track.pts[i] + o0 * (hw + 1.1)) * M, col, ci)
 
-	# asphalt as one strip of quads
-	for i in (n - 1 if track.open else n):
+	# asphalt
+	for i in range(i0, last):
 		var j := (i + 1) % n
-		_quad(left[i], left[j], right[j], right[i], ASPHALT)
+		_quad((track.pts[i] + track.normals[i] * hw) * M, (track.pts[j] + track.normals[j] * hw) * M,
+			(track.pts[j] - track.normals[j] * hw) * M, (track.pts[i] - track.normals[i] * hw) * M, ASPHALT, ci)
 
 	# white edge lines
 	var edge := Color(1, 1, 1, 0.85)
-	var lw := 0.25 * M
-	if not track.open:
-		left.append(left[0])
-		right.append(right[0])
-	draw_polyline(left, edge, lw)
-	draw_polyline(right, edge, lw)
+	for s: float in [1.0, -1.0]:
+		var line := PackedVector2Array()
+		for i in range(i0, last + 1):
+			var k := i % n
+			line.append((track.pts[k] + track.normals[k] * hw * s) * M)
+		ci.draw_polyline(line, edge, 0.25 * M)
 
-	# chequered start/finish line (an open road has both)
+	# walls: grey concrete barriers as continuous runs, broken on the inside of corners
+	# tighter than the wall offset (where they would fold over themselves)
+	if walls > 0.0:
+		for pass_i in 2:
+			var w := (1.5 if pass_i == 0 else 1.0) * M
+			var col := Color(0.16, 0.18, 0.2) if pass_i == 0 else Color(0.71, 0.73, 0.76)
+			for ws: float in [1.0, -1.0]:
+				var run := PackedVector2Array()
+				for i in range(i0, last + 1):
+					var k := i % n
+					if track.curvature[k] * ws * walls > 0.85:
+						if run.size() >= 2:
+							ci.draw_polyline(run, col, w)
+						run = PackedVector2Array()
+						continue
+					run.append((track.pts[k] + track.normals[k] * ws * walls) * M)
+				if run.size() >= 2:
+					ci.draw_polyline(run, col, w)
+
+
+## On top of the road: start/finish lines, grid boxes, brake boards.
+func draw_overlay(ci: CanvasItem) -> void:
+	if track == null:
+		return
+	var hw := track.width * 0.5
 	var lines := [track.start_dist()]
 	if track.open:
 		lines.append(track.finish_dist())
@@ -157,9 +246,7 @@ func _draw() -> void:
 			for k in squares:
 				var col := Color.WHITE if (k + row) % 2 == 0 else Color(0.08, 0.08, 0.08)
 				var a := start.origin + side * (hw - k * sq) + dir * (row * sq)
-				_quad(a * M, (a - side * sq) * M, (a - side * sq + dir * sq) * M, (a + dir * sq) * M, col)
-
-	# grid boxes
+				_quad(a * M, (a - side * sq) * M, (a - side * sq + dir * sq) * M, (a + dir * sq) * M, col, ci)
 	if show_grid:
 		for k in 10:
 			var slot := track.grid_slot(k)
@@ -169,36 +256,15 @@ func _draw() -> void:
 			var box := PackedVector2Array([
 				(o + f * 2.6 + s * 1.3) * M, (o + f * 2.6 - s * 1.3) * M,
 				(o - f * 2.6 - s * 1.3) * M, (o - f * 2.6 + s * 1.3) * M, (o + f * 2.6 + s * 1.3) * M])
-			draw_polyline(box, Color(1, 1, 1, 0.45), 0.15 * M)
-
-	# walls: grey concrete barriers along both sides (kerbs are the red/white ones)
-	if walls > 0.0:
-		for pass_i in 2:
-			var w := (1.5 if pass_i == 0 else 1.0) * M
-			var col := Color(0.16, 0.18, 0.2) if pass_i == 0 else Color(0.71, 0.73, 0.76)
-			for ws: float in [1.0, -1.0]:
-				for i in (n - 1 if track.open else n):
-					var j := (i + 1) % n
-					# skip the inside of corners tighter than the wall offset (it would fold over itself)
-					if track.curvature[i] * ws * walls > 0.85 or track.curvature[j] * ws * walls > 0.85:
-						continue
-					var a := (track.pts[i] + track.normals[i] * ws * walls) * M
-					var b2 := (track.pts[j] + track.normals[j] * ws * walls) * M
-					draw_line(a, b2, col, w)
-					draw_circle(a, w * 0.5, col)
-
-	# brake marker boards, readable by drivers heading into the corner
+			ci.draw_polyline(box, Color(1, 1, 1, 0.45), 0.15 * M)
 	var font := ThemeDB.fallback_font
 	for mk in track.markers:
-		draw_set_transform(mk.pos * M, mk.angle + PI / 2.0, Vector2.ONE)
+		ci.draw_set_transform(mk.pos * M, mk.angle + PI / 2.0, Vector2.ONE)
 		var board := Rect2(Vector2(-1.4, -0.9) * M, Vector2(2.8, 1.8) * M)
-		draw_rect(board.grow(0.15 * M), Color(0.1, 0.1, 0.12))
-		draw_rect(board, Color(0.97, 0.97, 0.97))
+		ci.draw_rect(board.grow(0.15 * M), Color(0.1, 0.1, 0.12))
+		ci.draw_rect(board, Color(0.97, 0.97, 0.97))
 		var text := str(mk.dist)
 		var fs := int(0.95 * M)
 		var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		draw_string(font, Vector2(-tw * 0.5, 0.34 * M), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.08, 0.08, 0.1))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-	# outer barrier
-	draw_rect(Rect2(b.position * M, b.size * M), Color(0.85, 0.87, 0.9), false, 0.8 * M)
+		ci.draw_string(font, Vector2(-tw * 0.5, 0.34 * M), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.08, 0.08, 0.1))
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
