@@ -72,7 +72,7 @@ jobs:
           fi
           $GODOT --headless --export-release "Web" build/web/index.html
           # Browsers cache GitHub Pages files for ~10 min: version the game data so a refresh gets the new one
-          sed -i "s/\"executable\":\"index\",/\"executable\":\"index\",\"mainPack\":\"index.pck?v=$SHA\",/" build/web/index.html
+          sed -i "s/\"executable\":\"index\",/\"executable\":\"index\",\"mainPack\":\"index.pck?v=$BUILD_NO\",/" build/web/index.html
           grep -o '"mainPack":"[^"]*"' build/web/index.html
           $GODOT --headless --export-release "Windows" build/windows/DriftMaestro.exe
           ls -la build/*
@@ -95,3 +95,13 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+      # Ask Render to deploy the server too, once the game has built and passed its test.
+      # Set up once: Render → driftmaestro-relay → Settings → Deploy Hook → copy the URL →
+      # GitHub repo → Settings → Secrets and variables → Actions → new secret RENDER_DEPLOY_HOOK.
+      - name: Deploy the server on Render
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then echo "No RENDER_DEPLOY_HOOK secret: skipping"; exit 0; fi
+          curl -fsS -X POST "$HOOK" > /dev/null && echo "Render deploy started"
