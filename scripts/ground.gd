@@ -13,6 +13,14 @@ var show_grid := true
 var walls := 0.0          ## distance from centreline to the walls (0 = none drawn)
 
 
+## A four-cornered piece as two triangles: never fails, even where the inside
+## of a tight corner folds over itself.
+func _quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, col: Color) -> void:
+	var cols := PackedColorArray([col, col, col])
+	draw_primitive(PackedVector2Array([a, b, c]), cols, PackedVector2Array())
+	draw_primitive(PackedVector2Array([a, c, d]), cols, PackedVector2Array())
+
+
 func set_track(t: Track) -> void:
 	track = t
 	queue_redraw()
@@ -45,15 +53,13 @@ func _draw() -> void:
 		for s: float in [1.0, -1.0]:
 			var o0: Vector2 = track.normals[i] * s
 			var o1: Vector2 = track.normals[j] * s
-			var q := PackedVector2Array([
-				(track.pts[i] + o0 * (hw - 0.2)) * M, (track.pts[j] + o1 * (hw - 0.2)) * M,
-				(track.pts[j] + o1 * (hw + 1.1)) * M, (track.pts[i] + o0 * (hw + 1.1)) * M])
-			draw_colored_polygon(q, col)
+			_quad((track.pts[i] + o0 * (hw - 0.2)) * M, (track.pts[j] + o1 * (hw - 0.2)) * M,
+				(track.pts[j] + o1 * (hw + 1.1)) * M, (track.pts[i] + o0 * (hw + 1.1)) * M, col)
 
 	# asphalt as one strip of quads
 	for i in n:
 		var j := (i + 1) % n
-		draw_colored_polygon(PackedVector2Array([left[i], left[j], right[j], right[i]]), ASPHALT)
+		_quad(left[i], left[j], right[j], right[i], ASPHALT)
 
 	# white edge lines
 	var edge := Color(1, 1, 1, 0.85)
@@ -73,8 +79,7 @@ func _draw() -> void:
 		for k in squares:
 			var col := Color.WHITE if (k + row) % 2 == 0 else Color(0.08, 0.08, 0.08)
 			var a := start.origin + side * (hw - k * sq) + dir * (row * sq)
-			var q := PackedVector2Array([a * M, (a - side * sq) * M, (a - side * sq + dir * sq) * M, (a + dir * sq) * M])
-			draw_colored_polygon(q, col)
+			_quad(a * M, (a - side * sq) * M, (a - side * sq + dir * sq) * M, (a + dir * sq) * M, col)
 
 	# grid boxes
 	if show_grid:

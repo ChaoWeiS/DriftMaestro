@@ -65,7 +65,7 @@ jobs:
             ARGS=""; [ -n "$MODE" ] && ARGS="-- --autostart=$MODE"
             timeout 60 $GODOT --headless --quit-after 420 $ARGS 2>&1 | tee -a /tmp/smoke.log || true
           done
-          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access" /tmp/smoke.log; then
+          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|triangulation failed" /tmp/smoke.log; then
             echo "::error::Script errors while running the game (see above)"; exit 1
           fi
           $GODOT --headless --export-release "Web" build/web/index.html
