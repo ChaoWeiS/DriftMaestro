@@ -545,9 +545,6 @@ function drawTach(rpm, redline, kmh, gear) {
   if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
   const g = c.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  // soft dark backing so it reads over the track
-  const bg = g.createLinearGradient(0, 0, W, 0); bg.addColorStop(0, '#0000'); bg.addColorStop(0.25, '#0009'); bg.addColorStop(1, '#000c');
-  g.fillStyle = bg; g.beginPath(); g.roundRect(0, 0, W, H, 12); g.fill();
   const N = Math.ceil(redline / 1000), segs = N * 2, red = redline - 1000;
   const pt = u => [W * (0.04 + 0.92 * u), H * (0.5 - 0.3 * Math.pow(u, 1.15))];   // the rising bar
   const colour = r => r >= red ? '#ff2d2d' : r < redline * 0.38 ? '#18d6ff' : r < redline * 0.55 ? '#ffc531' : '#ff8a1f';

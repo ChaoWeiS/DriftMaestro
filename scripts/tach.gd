@@ -53,7 +53,6 @@ func _draw() -> void:
 	var w := size.x
 	var h := size.y
 	var font := _get_font()
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55))
 	var n := ceili(redline / 1000.0)
 	var segs := n * 2
 	for i in segs:
