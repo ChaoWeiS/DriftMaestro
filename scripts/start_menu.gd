@@ -14,7 +14,12 @@ var _root: Control
 var _main: VBoxContainer
 var _setup: VBoxContainer
 var _setup_title: Label
-var _cards: GridContainer
+var _carousel: HBoxContainer         # < [previous] [picked] [next] >
+var _slots: Array[TrackCard] = []
+var _count_label: Label
+var _tracks: Array[Track] = []
+var _drag_from := -1.0
+var _dragged := false
 var _laps_label: Label
 var _laps_minus: Button
 var _laps_plus: Button
@@ -77,11 +82,36 @@ func _ready() -> void:
 	_setup_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_setup_title.add_theme_font_size_override("font_size", 40)
 	_setup.add_child(_setup_title)
-	_cards = GridContainer.new()
-	_cards.columns = 3
-	_cards.add_theme_constant_override("h_separation", 14)
-	_cards.add_theme_constant_override("v_separation", 14)
-	_setup.add_child(_cards)
+	# tracks as a carousel: the picked one big in the middle, its neighbours either side.
+	# Arrows, a click on a neighbour, a swipe / drag, the mouse wheel or the arrow keys move it.
+	_carousel = HBoxContainer.new()
+	_carousel.alignment = BoxContainer.ALIGNMENT_CENTER
+	_carousel.add_theme_constant_override("separation", 16)
+	_carousel.mouse_filter = Control.MOUSE_FILTER_PASS
+	_carousel.gui_input.connect(_carousel_input)
+	_setup.add_child(_carousel)
+	var prev := _small(_carousel, "<", func(): _step(-1))
+	prev.custom_minimum_size = Vector2(70, 120)
+	prev.add_theme_font_size_override("font_size", 40)
+	for k in 3:
+		var card := TrackCard.new()
+		card.custom_minimum_size = Vector2(460, 300) if k == 1 else Vector2(300, 200)
+		card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		card.modulate = Color(1, 1, 1, 1) if k == 1 else Color(1, 1, 1, 0.55)
+		card.gui_input.connect(_carousel_input)
+		card.pressed.connect(func():
+			if not _dragged and k != 1:
+				_step(k - 1))
+		_carousel.add_child(card)
+		_slots.append(card)
+	var next := _small(_carousel, ">", func(): _step(1))
+	next.custom_minimum_size = Vector2(70, 120)
+	next.add_theme_font_size_override("font_size", 40)
+	_count_label = Label.new()
+	_count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_count_label.add_theme_font_size_override("font_size", 20)
+	_count_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
+	_setup.add_child(_count_label)
 	_records_label = Label.new()
 	_records_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_records_label.add_theme_font_size_override("font_size", 22)
@@ -153,22 +183,54 @@ func _show_setup(kind: String) -> void:
 	_setup.visible = true
 	_setup_title.text = "Single player: pick a track" if kind == "single" else "Multiplayer: pick a track"
 	_go.text = "Race!" if kind == "single" else "Open the lobby"
-	_files = Track.list_files()
+	_files.clear()
+	_tracks.clear()
+	for f in Track.list_files():
+		var t := Track.load_file(f)
+		if t != null:
+			_files.append(f)
+			_tracks.append(t)
 	_picked = clampi(_picked, 0, maxi(0, _files.size() - 1))
-	for c in _cards.get_children():
-		c.queue_free()
-	for i in _files.size():
-		var t := Track.load_file(_files[i])
-		if t == null:
-			continue
-		var card := TrackCard.new()
-		card.track = t
-		card.custom_minimum_size = Vector2(300, 210)
-		card.pressed.connect(func():
-			_picked = i
-			_update_setup())
-		_cards.add_child(card)
 	_update_setup()
+
+
+## Move the carousel by d tracks (wraps round).
+func _step(d: int) -> void:
+	if _tracks.is_empty():
+		return
+	_picked = posmod(_picked + d, _tracks.size())
+	_update_setup()
+
+
+## Swipe / drag sideways (touch or mouse) and the mouse wheel move the carousel.
+func _carousel_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_step(-1)
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_step(1)
+		elif mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				_drag_from = mb.global_position.x
+				_dragged = false
+			else:
+				_drag_from = -1.0
+	elif event is InputEventMouseMotion and _drag_from >= 0.0:
+		var dx := (event as InputEventMouseMotion).global_position.x - _drag_from
+		if absf(dx) > 80.0:                    # one track per 80 px of drag
+			_step(-1 if dx > 0.0 else 1)
+			_drag_from = (event as InputEventMouseMotion).global_position.x
+			_dragged = true
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not (visible and _setup.visible) or not event.is_pressed():
+		return
+	if event.is_action("ui_left"):
+		_step(-1)
+	elif event.is_action("ui_right"):
+		_step(1)
 
 
 func _set_laps(n: int) -> void:
@@ -177,14 +239,17 @@ func _set_laps(n: int) -> void:
 
 
 func _update_setup() -> void:
-	var cards := _cards.get_children()
-	var picked: Track = null
-	for i in cards.size():
-		var c: TrackCard = cards[i]
-		c.selected = i == _picked
-		c.queue_redraw()
-		if i == _picked:
-			picked = c.track
+	var picked: Track = _tracks[_picked] if _picked < _tracks.size() else null
+	var n := _tracks.size()
+	for k in 3:
+		var card := _slots[k]
+		var show := n > 0 and (k == 1 or n > 2 or (n == 2 and k == 2))
+		card.visible = show
+		if show:
+			card.track = _tracks[posmod(_picked + k - 1, n)]
+			card.selected = k == 1
+			card.queue_redraw()
+	_count_label.text = "%d / %d   ·   swipe, scroll or use the arrows" % [_picked + 1, n] if n > 0 else "No tracks"
 	# a point-to-point road is one run: no lap count
 	var one_run := picked != null and picked.open
 	_laps_label.text = "Start to finish" if one_run else "%d laps" % _laps
@@ -274,5 +339,6 @@ class TrackCard extends Button:
 		var font := get_theme_default_font()
 		var name_text := track.name
 		var km := "%.1f km" % (track.length / 1000.0)
-		draw_string(font, Vector2(16, size.y - 18), name_text, HORIZONTAL_ALIGNMENT_LEFT, size.x - 110, 24, Color.WHITE)
-		draw_string(font, Vector2(size.x - 90, size.y - 18), km, HORIZONTAL_ALIGNMENT_RIGHT, 74, 20, Color(1, 1, 1, 0.6))
+		var fs := 26 if size.x > 400.0 else 20
+		draw_string(font, Vector2(16, size.y - 18), name_text, HORIZONTAL_ALIGNMENT_LEFT, size.x - 110, fs, Color.WHITE)
+		draw_string(font, Vector2(size.x - 90, size.y - 18), km, HORIZONTAL_ALIGNMENT_RIGHT, 74, fs - 4, Color(1, 1, 1, 0.6))
