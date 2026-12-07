@@ -93,14 +93,14 @@ func _draw() -> void:
 		for pass_i in 2:
 			var w := (1.5 if pass_i == 0 else 1.0) * M
 			var col := Color(0.16, 0.18, 0.2) if pass_i == 0 else Color(0.71, 0.73, 0.76)
-			for side: float in [1.0, -1.0]:
+			for ws: float in [1.0, -1.0]:
 				for i in n:
 					var j := (i + 1) % n
 					# skip the inside of corners tighter than the wall offset (it would fold over itself)
-					if track.curvature[i] * side * walls > 0.85 or track.curvature[j] * side * walls > 0.85:
+					if track.curvature[i] * ws * walls > 0.85 or track.curvature[j] * ws * walls > 0.85:
 						continue
-					var a := (track.pts[i] + track.normals[i] * side * walls) * M
-					var b2 := (track.pts[j] + track.normals[j] * side * walls) * M
+					var a := (track.pts[i] + track.normals[i] * ws * walls) * M
+					var b2 := (track.pts[j] + track.normals[j] * ws * walls) * M
 					draw_line(a, b2, col, w)
 					draw_circle(a, w * 0.5, col)
 
