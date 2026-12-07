@@ -178,7 +178,9 @@ wss.on('connection', (ws, req) => {
         if (!room) { room = { host: null, phones: new Map(), next: 1 }; rooms.set(code, room); }
         room.host = ws; room.empty_since = null; room.base = ws.base;
         ws.role = 'host'; ws.room = code;
-        const url = joinUrl(code);
+        // single player: the QR opens the phone straight into the TV's chosen mode
+        const solo = m.solo === 'wheel' || m.solo === 'tilt' ? m.solo : null;
+        const url = joinUrl(code) + (solo ? '&solo=' + solo : '');
         // the QR travels inside the message, so the game needs no extra download
         // (a browser game on another site can't always fetch images from here)
         QRCode.toBuffer(url, { margin: 1, scale: 8, errorCorrectionLevel: 'M' })

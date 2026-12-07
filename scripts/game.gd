@@ -46,6 +46,7 @@ var finishers: Array[String] = []
 var mode := ""                      # "", "single" or "multi"
 var solo_id := ""                   # single player: the one car ("solo" = keyboard/gamepad, else a phone's id)
 var solo_phone := false             # single player driven by a phone
+var solo_ctl := ""                  # "wheel" / "tilt": the phone opens straight into this
 var _last_records := {}             # single player: which records the last race beat
 
 # keyboard test players: id -> key map
@@ -83,7 +84,7 @@ func _ready() -> void:
 			"--autostart=single":
 				_start_single(track_files[0], 2, true)
 			"--autostart=single-phone":
-				_start_single(track_files[0], 2, true, true)
+				_start_single(track_files[0], 2, true, "tilt")
 			"--autostart=multi":
 				_start_multi(track_files[0], 2, true)
 				add_player("kb1", "Test car")
@@ -93,13 +94,15 @@ func _ready() -> void:
 
 
 # ---------------------------------------------------------------- modes
-func _start_single(file: String, p_laps: int, walls: bool, use_phone: bool = false) -> void:
+func _start_single(file: String, p_laps: int, walls: bool, phone_mode: String = "") -> void:
+	var use_phone := phone_mode != ""
 	$NetHost.stop()
 	_clear_players()
 	mode = "single"
 	laps = p_laps
 	walls_on = walls
 	solo_phone = use_phone
+	solo_ctl = phone_mode
 	reload_track_list()
 	load_track(file)
 	if use_phone:
@@ -159,7 +162,7 @@ func _clear_players() -> void:
 func on_editor_closed(applied: bool) -> void:
 	if mode == "":
 		if applied and track and track.path != "":
-			_start_single(track.path, laps, true, false)   # "Drive it!" from the menu: try it alone
+			_start_single(track.path, laps, true)   # "Drive it!" from the menu: try it alone
 		else:
 			_show_menu()
 

@@ -99,7 +99,10 @@ func _process(dt: float) -> void:
 			_attempts = 0
 			_title.text = "Connected"
 			_info.text = "Getting a room code…"
-			_send({"t": "host", "code": room_code})
+			var hello := {"t": "host", "code": room_code}
+			if game.mode == "single" and game.solo_ctl != "":
+				hello["solo"] = game.solo_ctl     # the QR opens the phone straight into this mode
+			_send(hello)
 		while _ws.get_available_packet_count() > 0:
 			_handle(_ws.get_packet().get_string_from_utf8())
 		_fb_timer += dt
@@ -155,8 +158,13 @@ func _handle(text: String) -> void:
 			join_url = String(m.url)
 			_server_ver = String(m.get("ver", "old"))
 			_update_version()
-			_title.text = "Scan to join"
-			_info.text = "or open  %s\nand enter code  %s" % [join_url.split("?")[0], room_code]
+			if game.mode == "single":
+				_title.text = "Single player"
+				_info.text = "Scan with your phone to drive\n(%s mode)\n\nor open  %s\nand enter code  %s" % [
+					"Tilt" if game.solo_ctl == "tilt" else "Wheel", join_url.split("?")[0], room_code]
+			else:
+				_title.text = "Scan to join"
+				_info.text = "or open  %s\nand enter code  %s" % [join_url.split("?")[0], room_code]
 			if m.has("qr"):
 				_set_qr(Marshalls.base64_to_raw(String(m.qr)))
 			else:

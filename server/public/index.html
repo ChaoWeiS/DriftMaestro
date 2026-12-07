@@ -243,6 +243,7 @@ let mode = localStorage.getItem('dm_mode') === 'tilt' ? 'tilt' : 'wheel';   // '
 // ------------------------------------------------------------------ join screen
 const params = new URLSearchParams(location.search);
 $('code').value = (params.get('r') || localStorage.getItem('dm_code') || '').toUpperCase();
+const soloMode = ['wheel', 'tilt'].includes(params.get('solo')) ? params.get('solo') : null;   // TV single player
 $('name').value = localStorage.getItem('dm_name') || '';
 if ($('code').value.length === 4) $('name').focus();
 
@@ -990,6 +991,16 @@ function drawCar(o, isMe) {
   });
   ctx.drawImage(body, -body.width / 2, -body.height / 2);
   ctx.restore();
+}
+
+// single player on the TV: the mode was chosen there, so skip the picker
+if (soloMode && params.get('r')) {
+  setMode(soloMode);
+  $('modes').style.display = 'none';
+  $('practiceBtn').style.display = 'none';
+  $('code').style.display = 'none';
+  $('join').querySelector('p').textContent = `Single player · ${soloMode === 'tilt' ? 'Tilt' : 'Wheel'} mode`;
+  $('go').textContent = 'Start driving';
 }
 </script>
 </body>
