@@ -89,6 +89,7 @@ func close(apply: bool) -> void:
 	else:
 		game.ground.walls = game.active_walls()
 		game.ground.set_track(game.track)
+	game.on_editor_closed(apply)
 
 
 func _default_track() -> Track:

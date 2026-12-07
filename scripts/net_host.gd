@@ -29,6 +29,7 @@ var _last_state := WebSocketPeer.STATE_CLOSED
 var _retry_in := 0.0
 var _fb_timer := 0.0
 var _net_ids: Array[String] = []
+var active := false                 # only in Multiplayer (game.gd calls start / stop)
 var _attempts := 0
 var _server_ver := "?"
 var _version_label: Label
@@ -61,10 +62,34 @@ func _ready() -> void:
 	_http = HTTPRequest.new()
 	add_child(_http)
 	_http.request_completed.connect(_on_qr_loaded)
+	_panel.visible = false
 	_show_offline()
 
 
+## Multiplayer chosen: connect to the server and show the QR panel.
+func start() -> void:
+	active = true
+	_panel.visible = true
+	_retry_in = 0.0
+	_attempts = 0
+	_show_offline()
+
+
+## Back to the menu / single player: drop the connection and phone players.
+## Phones show "TV disconnected" and rejoin when the lobby opens again.
+func stop() -> void:
+	if not active:
+		return
+	active = false
+	_panel.visible = false
+	_ws.close()
+	_on_disconnected()
+	_last_state = WebSocketPeer.STATE_CLOSED
+
+
 func _process(dt: float) -> void:
+	if not active:
+		return
 	_ws.poll()
 	var state := _ws.get_ready_state()
 
@@ -292,5 +317,5 @@ func _set_qr(png: PackedByteArray) -> void:
 
 ## Hide the join panel (e.g. during a race). Toggle with Tab.
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_TAB:
+	if active and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_TAB:
 		_panel.visible = not _panel.visible

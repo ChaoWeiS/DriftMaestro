@@ -21,6 +21,16 @@ Built with **Godot 4.5** in 2D, using the Compatibility renderer so it can run i
 - Personal cars: paint and decals saved on the phone, so they join any race you enter.
 - Many players at once, in the same room first and remote later.
 
+## Menu
+
+The TV opens on a start menu:
+
+- **Single player:** pick a track, the laps and walls, then race against the clock on this screen. Drive with the keyboard (WASD or the arrow keys, Space for the handbrake) or a gamepad (left stick, right trigger for gas, left trigger for brake, A/B for the handbrake). Your best lap and race time on each track are saved as records. After a race: **Race again**, **Change track** or **Menu**. R restarts.
+- **Multiplayer:** pick a track, then the lobby opens with the QR code and room code for phones. The online connection is only made here.
+- **Track editor:** draw your own tracks. **Drive it!** takes the track straight into single player.
+
+**Menu** (or Esc) in the game goes back to the start menu. Phones in a multiplayer game wait, and rejoin automatically when the lobby opens again.
+
 ## Racing
 
 Pick a track with ◀ ▶ at the bottom of the TV, set the laps with − / +, and press **Start race**. Cars line up on the grid for a 3-2-1 countdown.
@@ -149,7 +159,9 @@ Use this to play anywhere without running the server yourself, and to let phones
 ```
 scenes/main.tscn              arena, cars layer, skid marks layer, camera, HUD
 scripts/car.gd                DriftCar: drift physics, wheel sprites, smoke, skid marks
-scripts/game.gd               players, race flow (lobby/countdown/race/results), laps, grass, bumping
+scripts/game.gd               modes, players, race flow (lobby/countdown/race/results), laps, grass, bumping
+scripts/start_menu.gd         the TV start menu (single / multi / editor) with track cards
+scripts/records.gd            single-player records per track
 scripts/ground.gd             track drawing (asphalt, kerbs, start line, grid)
 scripts/track.gd              Track: spline through points, nearest point, grid slots, file load/save
 scripts/track_editor.gd       the TV track editor

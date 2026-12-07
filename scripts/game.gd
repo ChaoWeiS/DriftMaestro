@@ -8,6 +8,11 @@ extends Node2D
 ##
 ## Players come from controllers (phones via net_host.gd, or the keyboard):
 ## add_player / set_player_input / remove_player.
+##
+## Modes (picked on the start menu, start_menu.gd):
+##   ""        the start menu is showing
+##   "single"  one car on this screen, keyboard or gamepad, against the clock
+##   "multi"   phones join with the QR code (net_host.gd only runs here)
 
 signal track_changed
 signal race_state_changed
@@ -38,6 +43,8 @@ var state := State.LOBBY
 var state_time := 0.0               # seconds in the current state
 var race_time := 0.0
 var finishers: Array[String] = []
+var mode := ""                      # "", "single" or "multi"
+var _last_records := {}             # single player: which records the last race beat
 
 # keyboard test players: id -> key map
 const KEYBOARD := {
@@ -52,13 +59,97 @@ var _track_label: Label
 var _laps_label: Label
 var _start_button: Button
 var _walls_button: Button
+var _multi_only: Array[Control] = []    # bottom-bar buttons only shown in multiplayer
+var _results: HBoxContainer             # single player: buttons after a race
 
 
 func _ready() -> void:
 	_build_controls()
 	reload_track_list()
 	if not track_files.is_empty():
-		load_track(track_files[0])
+		load_track(track_files[0])   # shown behind the menu
+	var menu = $StartMenu
+	menu.start_single.connect(_start_single)
+	menu.start_multi.connect(_start_multi)
+	menu.open_editor.connect(func():
+		menu.visible = false
+		$Editor.open(track))
+	_show_menu()
+	# for the automatic build test: jump straight into a mode
+	for arg in OS.get_cmdline_user_args():
+		match arg:
+			"--autostart=single":
+				_start_single(track_files[0], 2, true)
+			"--autostart=multi":
+				_start_multi(track_files[0], 2, true)
+				add_player("kb1", "Test car")
+				start_race()
+			"--autostart=editor":
+				menu.open_editor.emit()
+
+
+# ---------------------------------------------------------------- modes
+func _start_single(file: String, p_laps: int, walls: bool) -> void:
+	$NetHost.stop()
+	_clear_players()
+	mode = "single"
+	laps = p_laps
+	walls_on = walls
+	reload_track_list()
+	load_track(file)
+	add_player("solo", "You", Color(1.0, 0.75, 0.1))
+	start_race()
+	_apply_mode_ui()
+
+
+func _start_multi(file: String, p_laps: int, walls: bool) -> void:
+	_clear_players()
+	mode = "multi"
+	laps = p_laps
+	walls_on = walls
+	reload_track_list()
+	load_track(file)
+	$NetHost.start()
+	_apply_mode_ui()
+
+
+func back_to_menu() -> void:
+	$NetHost.stop()       # phones wait ("TV disconnected") and come back with the lobby
+	_clear_players()
+	mode = ""
+	to_lobby()
+	_show_menu()
+
+
+func _show_menu() -> void:
+	$StartMenu.show_main()
+	_apply_mode_ui()
+
+
+func _clear_players() -> void:
+	for id in players.keys():
+		remove_player(id)
+
+
+## Called by the editor when it closes.
+func on_editor_closed(applied: bool) -> void:
+	if mode == "":
+		if applied and track and track.path != "":
+			_start_single(track.path, laps, true)   # "Drive it!" from the menu: try it alone
+		else:
+			_show_menu()
+
+
+func _apply_mode_ui() -> void:
+	var in_game := mode != ""
+	scores.visible = in_game
+	_controls.visible = in_game
+	_center.visible = in_game
+	$HUD/Hint.visible = mode == "multi"
+	for c in _multi_only:
+		c.visible = mode == "multi"
+	_results.visible = mode == "single" and state == State.RESULTS
+	_update_controls()
 
 
 # ---------------------------------------------------------------- tracks
@@ -226,9 +317,13 @@ func _update_race(dt: float) -> void:
 				if players[id].finish_pos == 0:
 					everyone_done = false
 			if everyone_done or (not finishers.is_empty() and race_time - players[finishers[0]].finish_time > FINISH_GRACE):
+				if mode == "single" and players.has("solo"):
+					var me: Dictionary = players.solo
+					_last_records = Records.submit(track.name, me.best, me.finish_time, laps)
 				_set_state(State.RESULTS)
+				_apply_mode_ui()
 		State.RESULTS:
-			if state_time >= RESULTS_SECS:
+			if mode != "single" and state_time >= RESULTS_SECS:
 				to_lobby()
 
 
@@ -362,9 +457,17 @@ func _process(dt: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if $Editor.editing:
+	if $Editor.editing or mode == "":
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_ESCAPE:
+			back_to_menu()
+			return
+		if mode == "single":
+			if event.physical_keycode == KEY_R or event.physical_keycode == KEY_F5:
+				start_race()
+				_apply_mode_ui()
+			return
 		match event.physical_keycode:
 			KEY_F1:
 				if players.has("kb1"):
@@ -388,6 +491,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _read_keyboards(dt: float) -> void:
+	if mode == "single":
+		_read_solo(dt)
+		return
 	for id in KEYBOARD:
 		if not players.has(id):
 			continue
@@ -405,6 +511,33 @@ func _read_keyboards(dt: float) -> void:
 		st.brake = move_toward(st.brake, 1.0 if Input.is_physical_key_pressed(k.brake) else 0.0, 6.0 * dt)
 		_kb_state[id] = st
 		car.set_inputs(st.steer, touching, st.throttle, st.brake, Input.is_physical_key_pressed(k.hand))
+
+
+## Single player: WASD or arrow keys + Space, or a gamepad (left stick,
+## right trigger = gas, left trigger = brake, A/B = handbrake).
+func _read_solo(dt: float) -> void:
+	if not players.has("solo"):
+		return
+	var car: DriftCar = players.solo.car
+	var st: Dictionary = _kb_state.get("solo", {"steer": 0.0, "throttle": 0.0, "brake": 0.0})
+	var key := func(a: Key, b: Key) -> bool: return Input.is_physical_key_pressed(a) or Input.is_physical_key_pressed(b)
+	var dir := (1.0 if key.call(KEY_A, KEY_LEFT) else 0.0) - (1.0 if key.call(KEY_D, KEY_RIGHT) else 0.0)
+	var pad_x := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
+	var touching := dir != 0.0 or absf(pad_x) > 0.15
+	if dir != 0.0:
+		st.steer = move_toward(st.steer, dir, 2.5 * dt)
+	elif absf(pad_x) > 0.15:
+		st.steer = -signf(pad_x) * inverse_lerp(0.15, 1.0, absf(pad_x))   # stick left = steer left
+	else:
+		st.steer = rad_to_deg(car.steer_angle) / car.max_steer_deg
+	st.throttle = move_toward(st.throttle, 1.0 if key.call(KEY_W, KEY_UP) else 0.0, 4.0 * dt)
+	st.brake = move_toward(st.brake, 1.0 if key.call(KEY_S, KEY_DOWN) else 0.0, 6.0 * dt)
+	_kb_state["solo"] = st
+	var gas := maxf(st.throttle, Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT))
+	var brake := maxf(st.brake, Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT))
+	var hand := Input.is_physical_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_A) \
+			or Input.is_joy_button_pressed(0, JOY_BUTTON_B)
+	car.set_inputs(st.steer, touching, gas, brake, hand)
 
 
 # ---------------------------------------------------------------- bumping
@@ -459,6 +592,9 @@ func _walls() -> void:
 
 # ---------------------------------------------------------------- TV screen
 func _update_hud() -> void:
+	if mode == "single":
+		_update_single_hud()
+		return
 	var lines: PackedStringArray = []
 	var title := track.name if track else "No track"
 	match state:
@@ -495,6 +631,43 @@ func _update_hud() -> void:
 			_center.text = ""
 
 
+func _update_single_hud() -> void:
+	if not players.has("solo") or track == null:
+		return
+	var me: Dictionary = players.solo
+	var rec := Records.get_for(track.name)
+	var lines: PackedStringArray = []
+	lines.append("%s  ·  %d laps" % [track.name, laps])
+	match state:
+		State.COUNTDOWN:
+			lines.append("Get ready…")
+		State.RACE:
+			lines.append("Lap %d/%d     %s" % [lap_display("solo"), laps, _fmt_time(race_time)])
+			if me.laps >= 0:
+				lines.append("This lap  %s" % _fmt_time(race_time - me.lap_start))
+		State.RESULTS:
+			lines.append("Finished in %s" % _fmt_time(me.finish_time))
+	if me.best > 0.0:
+		lines.append("Best lap  %s" % _fmt_time(me.best))
+	if rec.has("lap"):
+		lines.append("Record lap  %s" % Records.fmt(float(rec.lap)))
+	scores.text = "\n".join(lines)
+	match state:
+		State.COUNTDOWN:
+			_center.text = str(ceili(COUNTDOWN_SECS - state_time))
+		State.RACE:
+			_center.text = "GO!" if race_time < 1.0 else ""
+		State.RESULTS:
+			var msg := _fmt_time(me.finish_time)
+			if _last_records.get("race", false):
+				msg += "\nNEW RECORD!"
+			elif _last_records.get("lap", false):
+				msg += "\nNew lap record!"
+			_center.text = msg
+		_:
+			_center.text = ""
+
+
 static func _fmt_time(t: float) -> String:
 	return "%d:%05.2f" % [int(t) / 60, fmod(t, 60.0)]
 
@@ -522,23 +695,46 @@ func _build_controls() -> void:
 	_controls.add_theme_constant_override("separation", 10)
 	hud.add_child(_controls)
 
-	_add_button("◀", func(): next_track(-1))
+	_multi_only.append(_add_button("◀", func(): next_track(-1)))
 	_track_label = Label.new()
 	_track_label.custom_minimum_size = Vector2(240, 0)
 	_track_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_track_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_track_label.add_theme_font_size_override("font_size", 22)
 	_controls.add_child(_track_label)
-	_add_button("▶", func(): next_track(1))
-	_add_button("−", func(): _change_laps(-1))
+	_multi_only.append(_add_button("▶", func(): next_track(1)))
+	_multi_only.append(_add_button("−", func(): _change_laps(-1)))
 	_laps_label = Label.new()
 	_laps_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_laps_label.add_theme_font_size_override("font_size", 22)
 	_controls.add_child(_laps_label)
-	_add_button("+", func(): _change_laps(1))
+	_multi_only.append(_laps_label)
+	_multi_only.append(_add_button("+", func(): _change_laps(1)))
 	_walls_button = _add_button("Walls: on", func(): toggle_walls())
+	_multi_only.append(_walls_button)
 	_start_button = _add_button("Start race", _on_start_pressed)
-	_add_button("Track editor", func(): $Editor.open(track))
+	_multi_only.append(_add_button("Track editor", func(): $Editor.open(track)))
+	_add_button("Menu", back_to_menu)
+
+	# single player: what next after a race
+	_results = HBoxContainer.new()
+	_results.set_anchors_preset(Control.PRESET_CENTER)
+	_results.offset_left = -330
+	_results.offset_right = 330
+	_results.offset_top = 150
+	_results.offset_bottom = 220
+	_results.alignment = BoxContainer.ALIGNMENT_CENTER
+	_results.add_theme_constant_override("separation", 16)
+	_results.visible = false
+	hud.add_child(_results)
+	for item in [["Race again", _race_again], ["Change track", _change_track], ["Menu", back_to_menu]]:
+		var b := Button.new()
+		b.text = item[0]
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(200, 64)
+		b.add_theme_font_size_override("font_size", 26)
+		b.pressed.connect(item[1])
+		_results.add_child(b)
 
 
 func _add_button(text: String, cb: Callable) -> Button:
@@ -552,6 +748,19 @@ func _add_button(text: String, cb: Callable) -> Button:
 	return b
 
 
+func _race_again() -> void:
+	start_race()
+	_apply_mode_ui()
+
+
+func _change_track() -> void:
+	_clear_players()
+	mode = ""
+	to_lobby()
+	_apply_mode_ui()
+	$StartMenu.show_setup("single")
+
+
 func _change_laps(d: int) -> void:
 	if state == State.LOBBY or state == State.RESULTS:
 		laps = clampi(laps + d, 1, 20)
@@ -559,6 +768,10 @@ func _change_laps(d: int) -> void:
 
 
 func _on_start_pressed() -> void:
+	if mode == "single":
+		start_race()
+		_apply_mode_ui()
+		return
 	match state:
 		State.LOBBY, State.RESULTS:
 			start_race()
@@ -573,6 +786,8 @@ func _update_controls() -> void:
 	_track_label.text = track.name if track else "-"
 	_laps_label.text = "%d laps" % laps
 	_start_button.text = "Stop race" if state == State.COUNTDOWN or state == State.RACE else "Start race"
+	if mode == "single":
+		_start_button.text = "Restart"
 	var has_walls := track != null and track.walls > 0.0
 	_walls_button.disabled = not has_walls
 	_walls_button.text = ("Walls: on" if walls_on else "Walls: off") if has_walls else "No walls"
