@@ -111,6 +111,13 @@ var cylinders := 4
 var turbo := 0.7                       ## turbo sound level (0 = none)
 var sound_top := 3300.0               ## engine sound: redline plays as this rpm of the recording
 var brake_curve := 1.0                 ## pedal response: >1 smooth, <1 sharp
+var drive := "rwd"                     ## drivetrain: rwd / fwd / awd (cars.json common.drivetrains)
+var drive_traction := 1.0
+var power_over_throttle := 0.85
+var power_over_steer := 0.5
+var drift_throttle_grip := 1.0
+var power_push := 0.0
+var drive_oversteer := 1.0
 var grip_mul := 1.0
 var gear := 1                          ## forward gear, 1..n
 var rpm := 900.0                       ## what the rev counter and engine sound show
@@ -191,6 +198,17 @@ func apply_tune(type_id: String, p_tune: Dictionary) -> void:
 	for k: String in ["gearing", "brakes", "downforce"]:
 		if p_tune.has(k):
 			tune[k] = clampf(float(p_tune[k]), 0.0, 1.0)
+	var drivetrains: Dictionary = c.get("drivetrains", {})
+	if p_tune.has("drive") and drivetrains.has(String(p_tune.drive)):
+		tune["drive"] = String(p_tune.drive)
+	drive = String(tune.get("drive", "rwd"))
+	var dt: Dictionary = drivetrains.get(drive, {})
+	drive_traction = float(dt.get("traction", 1.0))
+	power_over_throttle = float(dt.get("power_over_throttle", 0.85))
+	power_over_steer = float(dt.get("power_over_steer", 0.5))
+	drift_throttle_grip = float(dt.get("drift_throttle_grip", 1.0))
+	power_push = float(dt.get("push", 0.0))
+	drive_oversteer = float(dt.get("oversteer", 1.0))
 	var gearing := float(tune.get("gearing", 0.5))
 	var brakes := float(tune.get("brakes", 0.5))
 	var downforce := float(tune.get("downforce", 0.4))
@@ -247,7 +265,7 @@ func _drive_accel(v_long: float, gm: float) -> float:
 	var wr := _wheel_rpm(v_long)
 	if wr >= redline:
 		return 0.0   # rev limiter
-	return minf(traction * gm * grip_mul,
+	return minf(traction * drive_traction * gm * grip_mul,
 			engine_power * _torque(maxf(wr, idle_rpm)) * gear_ratios[gear - 1] * final_drive)
 
 
@@ -369,9 +387,11 @@ func step(dt: float) -> void:
 	slip_deg = rad_to_deg(slip)
 	var target_yaw := v_long * tan(steer_angle) / wheelbase
 	var grip_cap := max_grip_accel * gm / maxf(absf(v_long), 1.0)
-	# flooring it at big lock asks more than the rear tyres can give: they break loose
-	var power_over := throttle > 0.85 and absf(steer_input) > 0.5 and v_long > 8.0 \
+	# flooring it at big lock asks more than the driven tyres can give: on a RWD (or AWD) car the
+	# rear breaks loose; a FWD car can't power-oversteer
+	var power_over := throttle > power_over_throttle and absf(steer_input) > power_over_steer and v_long > 8.0 \
 			and absf(target_yaw) > grip_cap
+	grip_cap *= 1.0 - power_push * throttle   # front-driven: pushes wide on power (understeer)
 	if not drifting and (absf(slip_deg) > drift_slip_deg or (handbrake and speed > 4.0) or power_over):
 		drifting = true
 	elif drifting and absf(slip_deg) < regrip_slip_deg and not handbrake:
@@ -381,8 +401,9 @@ func step(dt: float) -> void:
 	if handbrake:
 		g = handbrake_grip
 	elif drifting:
-		# throttle keeps the rear loose; lifting off lets it bite back
-		g = lerpf(grip * 0.5, drift_grip, throttle)
+		# RWD: throttle keeps the rear loose; lifting off lets it bite back.
+		# FWD / AWD: throttle pulls the car straight instead.
+		g = lerpf(grip * 0.5, drift_grip * drift_throttle_grip, throttle)
 	g *= gm
 	var speed_before := Vector2(v_long, v_lat).length()
 	var lat_before := v_lat
@@ -396,7 +417,7 @@ func step(dt: float) -> void:
 
 	# --- yaw: bicycle model, capped by tyre grip (understeer) or drift limit
 	if drifting:
-		target_yaw *= oversteer * (1.3 if handbrake else 1.0)
+		target_yaw *= oversteer * drive_oversteer * (1.3 if handbrake else 1.0)
 		target_yaw = clampf(target_yaw, -max_drift_yaw, max_drift_yaw)
 		yaw_rate = lerpf(yaw_rate, target_yaw, 1.0 - exp(-3.5 * dt))
 	else:

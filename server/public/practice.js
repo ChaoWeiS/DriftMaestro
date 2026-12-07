@@ -99,9 +99,12 @@ const CarModel = {
   // everything the physics needs, from a car type and the player's sliders (0..1)
   resolve(data, typeId, tuneIn) {
     const c = (data && data.common) || {}, ty = CarModel.type(data, typeId);
-    const tune = Object.assign({ gearing: 0.5, brakes: 0.5, downforce: 0.4 }, ty.tune || {});
+    const tune = Object.assign({ gearing: 0.5, brakes: 0.5, downforce: 0.4, drive: 'rwd' }, ty.tune || {});
     for (const k of ['gearing', 'brakes', 'downforce'])
       if (tuneIn && typeof tuneIn[k] === 'number') tune[k] = Math.max(0, Math.min(1, tuneIn[k]));
+    const drivetrains = c.drivetrains || {};
+    if (tuneIn && drivetrains[tuneIn.drive]) tune.drive = tuneIn.drive;
+    const dt = drivetrains[tune.drive] || {};
     const gripMul = CarModel.span(c.downforce_grip, tune.downforce, 1) * (ty.grip || 1);
     return {
       typeId: ty.id || 'street', name: ty.name || 'Street', tune,
@@ -114,6 +117,9 @@ const CarModel = {
       drag: (c.air_drag || 0.0014) * CarModel.span(c.downforce_drag, tune.downforce, 1),
       driftGrip: ty.drift_grip || 1.4, driftSlip: ty.drift_slip || 11, oversteer: ty.oversteer || 1.35,
       maxDriftYaw: ty.max_drift_yaw || 2.4,
+      drive: tune.drive, driveTraction: dt.traction || 1, poThrottle: dt.power_over_throttle == null ? 0.85 : dt.power_over_throttle,
+      poSteer: dt.power_over_steer == null ? 0.5 : dt.power_over_steer, driftThrottleGrip: dt.drift_throttle_grip || 1,
+      push: dt.push || 0, driveOversteer: dt.oversteer || 1,
       redline: ty.redline || 7500, idle: ty.idle || 900, cylinders: ty.cylinders || 4, soundTop: ty.sound_top || 3300, turbo: ty.turbo == null ? 0.7 : ty.turbo,
     };
   },
@@ -128,7 +134,7 @@ const CarModel = {
   driveAccel(spec, v, gear, gm = 1) {
     const wr = CarModel.wheelRpm(spec, v, gear);
     if (wr >= spec.redline) return 0;
-    return Math.min(spec.traction * gm * spec.gripMul, spec.power * CarModel.torqueAt(spec, Math.max(wr, spec.idle)) * spec.ratios[gear - 1] * spec.finalDrive);
+    return Math.min(spec.traction * (spec.driveTraction || 1) * gm * spec.gripMul, spec.power * CarModel.torqueAt(spec, Math.max(wr, spec.idle)) * spec.ratios[gear - 1] * spec.finalDrive);
   },
   resist(spec, v) { return (v > 0 ? 0.8 : 0) + spec.drag * v * v; },
   // a flat-out straight-line run: 0-100 km/h time and top speed (km/h)
@@ -247,12 +253,14 @@ class PracticeRace {
     vl = nl;
     const slip = Math.atan2(vlat, Math.max(Math.abs(vl), 0.5)); c.slip = slip * 180 / Math.PI;
     let ty = vl * Math.tan(c.steer) / P.wheelbase;
-    const cap = S.maxGripAccel * gm / Math.max(Math.abs(vl), 1);
-    const powerOver = throttle > 0.85 && Math.abs(inp.s) > 0.5 && vl > 8 && Math.abs(ty) > cap;
+    let cap = S.maxGripAccel * gm / Math.max(Math.abs(vl), 1);
+    // RWD (or AWD) breaks the rear loose on power at big lock; FWD can't, and pushes wide instead
+    const powerOver = throttle > S.poThrottle && Math.abs(inp.s) > S.poSteer && vl > 8 && Math.abs(ty) > cap;
+    cap *= 1 - S.push * throttle;
     if (!c.drifting && (Math.abs(c.slip) > S.driftSlip || (hand && c.speed > 4) || powerOver)) c.drifting = true;
     else if (c.drifting && Math.abs(c.slip) < P.regrip && !hand) c.drifting = false;
     let g = S.grip;
-    if (hand) g = P.handGrip; else if (c.drifting) g = S.grip * 0.5 + (S.driftGrip - S.grip * 0.5) * throttle;
+    if (hand) g = P.handGrip; else if (c.drifting) g = S.grip * 0.5 + (S.driftGrip * S.driftThrottleGrip - S.grip * 0.5) * throttle;
     g *= gm;
     const sb = Math.hypot(vl, vlat), lb = vlat;
     vlat *= Math.exp(-g * dt);
@@ -260,7 +268,7 @@ class PracticeRace {
     const sa = Math.hypot(vl, vlat);
     if (sa > sb && sa > 0) { vl *= sb / sa; vlat *= sb / sa; }
     if (c.drifting) {
-      ty = Math.max(-S.maxDriftYaw, Math.min(S.maxDriftYaw, ty * S.oversteer * (hand ? 1.3 : 1)));
+      ty = Math.max(-S.maxDriftYaw, Math.min(S.maxDriftYaw, ty * S.oversteer * S.driveOversteer * (hand ? 1.3 : 1)));
       c.yaw += (ty - c.yaw) * (1 - Math.exp(-3.5 * dt));
     } else {
       ty = Math.max(-cap, Math.min(cap, ty));

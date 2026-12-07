@@ -226,6 +226,7 @@ wss.on('connection', (ws, req) => {
         const t = m.tune && typeof m.tune === 'object' ? m.tune : {};
         ws.tune = {};
         for (const k of ['gearing', 'brakes', 'downforce']) if (typeof t[k] === 'number') ws.tune[k] = num(t[k], 0, 1);
+        if (['rwd', 'fwd', 'awd'].includes(t.drive)) ws.tune.drive = t.drive;
         room.phones.set(id, ws);
         send(ws, { t: 'joined', id, code });
         send(room.host, { t: 'join', id, name, car: ws.car, tune: ws.tune });
