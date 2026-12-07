@@ -92,6 +92,10 @@ func _ready() -> void:
 				start_race()
 			"--autostart=editor":
 				menu.open_editor.emit()
+			"--autostart=setup":      # the track carousel on the setup page
+				$StartMenu.show_setup("single")
+				$StartMenu._step(1)
+				$StartMenu._step(-2)
 			"--autostart=mountain":   # a point-to-point road with hills and terrain
 				for f: String in track_files:
 					if f.contains("akina_downhill"):
