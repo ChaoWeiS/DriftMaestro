@@ -93,14 +93,14 @@ Each phone gets its own car and colour. Players can join or leave at any time, a
 **Two ways to play.** Pick one when joining, and switch any time with the **Wheel ⇄ Tilt** button:
 
 - **Wheel:** hold the phone upright and turn the on-screen wheel with your thumb. Details below.
-- **Tilt:** hold the phone sideways like a steering wheel and tilt it to steer, about 40° for full lock. The gas is under your right thumb, and the brake with the handbrake above it is under your left. The view stays level with the real horizon as you tilt. If steering goes the wrong way on your phone, tap **flip tilt**. Tilt only works on the online (https) game, because phone browsers only share the motion sensor with secure pages.
+- **Tilt:** hold the phone sideways like a steering wheel and tilt it to steer, about 40° for full lock. The gas is under your right thumb, and the brake with the handbrake above it is under your left. The view stays level with the real horizon as you tilt. When you join with Tilt (or tap **Calibrate**), a quick 3-tap setup asks you to hold the phone level, then turn it fully left, then fully right. That sets your centre and how far you like to turn, and handles phones whose sensors read the other way round. Tilt only works on the online (https) game, because phone browsers only share the motion sensor with secure pages.
 
 **Wheel mode (hold it upright):**
 
 - **Left side: steering.** Circle your thumb around the wheel to turn it, up to ¾ of a turn each way. Let go and it self-centres with the car.
 - **Right side: pedals.** How hard you press depends on where your thumb sits on the pedal: near the top is gentle, the bottom is flat out. The shading fills down to your thumb, and the pedal sinks with it.
 - **Handbrake:** the button above the pedals.
-- **Surround view:** the top of the screen is a high camera over your car. It shows the arena, cones and every car within about 35 m, including anyone coming up behind you. The view turns with your direction of travel, so you can see yourself slide in a drift.
+- **Surround view:** the top of the screen is a high camera over your car. It shows the track and every car around you, including anyone coming up behind you, and zooms out with speed. Your car always points straight up the screen while the world turns around it.
 - **Feedback:** speed, a DRIFT badge, and your race position and lap.
 
 **Keyboard test players** (no phone needed):

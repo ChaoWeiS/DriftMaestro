@@ -84,6 +84,18 @@
     background: #0008; color: #fff; font: inherit; font-size: 13px; }
   #flipBtn { left: auto; right: 10px; display: none; }
 
+  /* tilt calibration overlay */
+  #calib { position: fixed; inset: 0; z-index: 10; background: #0f1115f2; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; }
+  #calib.hidden { display: none; }
+  #calib h2 { margin: 0; font-size: 22px; }
+  #calib p { margin: 0; max-width: 520px; font-size: 17px; color: #d6dae2; }
+  #calibWheel { width: 96px; height: 96px; filter: drop-shadow(0 4px 8px #000); }
+  #calibHint { min-height: 1.2em; color: #ffb4a8; font-size: 14px; }
+  #calib .row { display: flex; gap: 10px; }
+  #calib button { padding: 12px 26px; border-radius: 12px; border: 0; font: inherit; font-size: 18px; background: var(--paint); color: #111; }
+  #calib #calibSkip { background: #2a2e37; color: var(--text); }
+
   /* tilt mode: landscape, full-screen view, pedals at the sides */
   #tiltControls { display: none; position: absolute; inset: 0; pointer-events: none; }
   body.tilt #tiltControls { display: block; }
@@ -129,7 +141,7 @@
     <div id="big"></div>
     <div id="status" class="hidden"></div>
     <button id="modeBtn">Wheel ⇄ Tilt</button>
-    <button id="flipBtn" title="Steering goes the wrong way? Flip it">⇆ flip tilt</button>
+    <button id="flipBtn">Calibrate</button>
   </div>
   <div id="cockpit">
     <div id="steerZone">
@@ -142,6 +154,14 @@
         <div class="pedal" id="gas" data-key="g"><div class="fill"></div><img src="/ui/pedal_accelerator.png" alt="" draggable="false"><label>GAS</label></div>
       </div>
     </div>
+  </div>
+  <!-- Tilt calibration: level, full left, full right -->
+  <div id="calib" class="hidden">
+    <h2>Set up tilt steering</h2>
+    <p id="calibStep"></p>
+    <img id="calibWheel" src="wheel.png" alt="" draggable="false">
+    <div id="calibHint"></div>
+    <div class="row"><button id="calibNext">Set</button><button id="calibSkip">Skip</button></div>
   </div>
   <!-- Tilt mode (landscape): brake + handbrake under the left thumb, gas under the right -->
   <div id="tiltControls">
@@ -196,6 +216,7 @@ $('go').onclick = () => {
   roomCode = code; myName = name;
   if (mode === 'tilt') startTilt();     // must start from this tap (iPhones ask for permission)
   setMode(mode);
+  if (mode === 'tilt') openCalib();     // quick level / left / right setup every time you join with tilt
   goFullscreen();
   connect();
 };
@@ -227,16 +248,64 @@ $('modeBtn').onclick = () => {
   const next = mode === 'tilt' ? 'wheel' : 'tilt';
   if (next === 'tilt') startTilt();
   setMode(next);
+  if (next === 'tilt' && !cal) openCalib();
 };
 
 // Tilt steering: read which way is "up" from the accelerometer and turn it
 // into a steering-wheel angle (turn the phone clockwise = steer right).
 const TILT_LOCK_DEG = 40;      // tilt this far for full lock
-const TILT_DEADZONE = 2;       // ignore tiny wobbles around level
+const TILT_DEADZONE = 2;       // ignore tiny wobbles around level (degrees)
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 let tiltDeg = 0, tiltRaw = 0, tiltSeen = false, tiltListening = false;
-let tiltFlip = localStorage.getItem('dm_tiltflip') === '1';
-$('flipBtn').onclick = () => { tiltFlip = !tiltFlip; localStorage.setItem('dm_tiltflip', tiltFlip ? '1' : '0'); };
+// calibration (raw sensor degrees): level, full-left and full-right positions.
+// It also works out which way round this phone reports tilt.
+let cal = null;
+try { cal = JSON.parse(localStorage.getItem('dm_tiltcal') || 'null'); } catch (e) {}
+const DEFAULT_CAL = { c: 0, l: -TILT_LOCK_DEG, r: TILT_LOCK_DEG };   // raw + = turned clockwise on most phones
+const calOf = () => cal || DEFAULT_CAL;
+// steering from a raw reading: + = left, -1..1, with a small dead zone round level
+function tiltToSteer(raw) {
+  const { c, l, r } = calOf(), d = raw - c;
+  const lim = d * (l - c) > 0 ? (l - c) : (r - c);         // which side of level we are on
+  const sign = lim === (l - c) ? 1 : -1;
+  const x = Math.max(0, Math.abs(d) - TILT_DEADZONE) / Math.max(5, Math.abs(lim) - TILT_DEADZONE);
+  return sign * Math.min(1, x);
+}
+// how far the phone is physically turned clockwise from level, in degrees (for keeping the view level)
+const tiltClockwise = raw => { const { c, r } = calOf(); return (raw - c) * Math.sign(r - c || -1); };
+$('flipBtn').onclick = () => openCalib();
+
+let calibStep = -1, calibVals = [];
+const CALIB_TEXT = [
+  'Hold the phone sideways like a steering wheel, <b>level</b>, the way you will play. Tap Set.',
+  'Now turn it all the way <b>left</b>, as far as you would steer. Tap Set.',
+  'Now all the way <b>right</b>. Tap Set.',
+];
+function openCalib() {
+  calibStep = 0; calibVals = [];
+  $('calibStep').innerHTML = CALIB_TEXT[0]; $('calibHint').textContent = '';
+  $('calib').classList.remove('hidden');
+}
+function closeCalib() { calibStep = -1; $('calib').classList.add('hidden'); }
+$('calibSkip').onclick = closeCalib;
+$('calibNext').onclick = () => {
+  if (!tiltSeen) { $('calibHint').textContent = 'No tilt readings yet: is this the online (https) game?'; return; }
+  calibVals.push(tiltRaw);
+  if (calibStep < 2) {
+    calibStep++;
+    $('calibStep').innerHTML = CALIB_TEXT[calibStep]; $('calibHint').textContent = '';
+    return;
+  }
+  const [c, l, r] = calibVals;
+  if (Math.abs(l - c) < 10 || Math.abs(r - c) < 10 || (l - c) * (r - c) >= 0) {
+    $('calibHint').textContent = 'Turn a bit further each way. Let\'s try again.';
+    calibStep = 0; calibVals = []; $('calibStep').innerHTML = CALIB_TEXT[0];
+    return;
+  }
+  cal = { c, l, r };
+  localStorage.setItem('dm_tiltcal', JSON.stringify(cal));
+  closeCalib();
+};
 
 function startTilt() {
   if (tiltListening) {   // already running (switching back to tilt): just check readings still arrive
@@ -262,6 +331,7 @@ function startTilt() {
   } catch (e) { listen(); }
 }
 function tiltProblem(msg) {
+  closeCalib();
   setMode('wheel');
   $('err').textContent = msg;
   const big = $('big'); big.textContent = msg; big.classList.add('small');
@@ -277,7 +347,7 @@ function onMotion(e) {
   const sx = ux * Math.cos(a) - uy * Math.sin(a);   // "up" in screen coordinates
   const sy = ux * Math.sin(a) + uy * Math.cos(a);
   if (Math.hypot(sx, sy) < 3) return;          // phone lying flat: no reliable reading
-  tiltRaw = Math.atan2(-sx, sy) * 180 / Math.PI * (tiltFlip ? -1 : 1);
+  tiltRaw = Math.atan2(-sx, sy) * 180 / Math.PI;
   tiltSeen = true;
 }
 
@@ -454,9 +524,8 @@ function onFeedback() {
 }
 
 // ------------------------------------------------------------------ surround view
-// A high camera over your car: the arena, the cones and every car within ~35 m,
-// so you can see who is coming up behind you. The view turns with your direction
-// of travel, so a drift shows your car sliding sideways.
+// A high camera over your car: the track and every car around you, so you can see
+// who is coming up behind. Your car always points up the screen; the world turns.
 // The camera pulls back as you speed up so there's time to see corners coming:
 // about 30 m top-to-bottom when slow, up to ~75 m flat out. Your car also
 // slides lower on screen at speed, so more of the view is road ahead.
@@ -524,11 +593,11 @@ function frame(now) {
 
   if (mode === 'tilt') {
     // the phone is the wheel: always "holding" it
-    tiltDeg += (tiltRaw - tiltDeg) * (1 - Math.exp(-20 * dt));
-    const t = Math.sign(tiltDeg) * Math.max(0, Math.abs(tiltDeg) - TILT_DEADZONE);
-    input.k = 1;
-    shownSteer = clamp(-t / (TILT_LOCK_DEG - TILT_DEADZONE), -1, 1);   // + = left
+    tiltDeg += (tiltRaw - tiltDeg) * (1 - Math.exp(-20 * dt));      // smoothed raw reading
+    input.k = calibStep < 0 ? 1 : 0;
+    shownSteer = calibStep < 0 ? tiltToSteer(tiltDeg) : 0;          // + = left
     $('tiltWheel').style.transform = `rotate(${-shownSteer * 120}deg)`;
+    if (calibStep >= 0) $('calibWheel').style.transform = `rotate(${calibStep === 0 ? 0 : tiltDeg - (calibVals[0] || 0)}deg)`;
   } else {
     // the on-screen wheel: under your thumb while touching, otherwise it follows the car's wheel back to centre
     if (!input.k) wheelDeg += (-carSteer * WHEEL_LOCK_DEG - wheelDeg) * (1 - Math.exp(-14 * dt));
@@ -556,10 +625,10 @@ function drawView(now, dt) {
   ctx.fillStyle = '#33693a'; ctx.fillRect(0, 0, W, H);
   if (!me) return;
 
-  // camera: follows your car, turned to your direction of travel (car heading when slow)
+  // camera: locked behind your car, so your car always points straight up the screen
+  // and the world turns around it (in a drift you see the road slide sideways)
   const speed = Math.hypot(me.vx, me.vy);
-  const want = speed > 3 ? Math.atan2(me.vy, me.vx) : me.dr;
-  camAngle = camAngle === null ? want : camAngle + wrap(want - camAngle) * (1 - Math.exp(-5 * dt));
+  camAngle = me.dr;
   camX = me.dx; camY = me.dy;
   const f = Math.min(1, speed / FAST_MS), ease = 1 - Math.exp(-1.5 * dt);   // zoom eases in/out over ~1 s
   viewMetres += (VIEW_SLOW + (VIEW_FAST - VIEW_SLOW) * f - viewMetres) * ease;
@@ -567,7 +636,7 @@ function drawView(now, dt) {
   const s = H / viewMetres;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.translate(W / 2, H * carY);
-  if (mode === 'tilt') ctx.rotate(-tiltDeg * Math.PI / 180);   // turn the phone, the world stays level
+  if (mode === 'tilt') ctx.rotate(-tiltClockwise(tiltDeg) * Math.PI / 180);   // turn the phone, the world stays level
   ctx.rotate(-Math.PI / 2 - camAngle);      // travel direction points up
   ctx.scale(s, s);
   ctx.translate(-camX, -camY);
