@@ -143,6 +143,10 @@
   #perf b { color: var(--text); font-size: 17px; display: block; text-align: center; }
   /* rev counter / speedo */
   #speed { display: none; }
+  /* mini-map: the whole track, every car a dot (yours ringed in white) */
+  #screen #minimap { position: absolute; inset: auto; top: max(8px, env(safe-area-inset-top)); right: 8px; width: 104px; height: 104px;
+    pointer-events: none; }
+  body.tilt #screen #minimap { right: max(12px, env(safe-area-inset-right)); width: 120px; height: 120px; }
   /* rev counter + speed + gear, tucked into the bottom-right corner of the road view */
   #screen #tach { position: absolute; inset: auto; right: 6px; bottom: 6px; width: min(200px, 51%); height: 96px; pointer-events: none; }
   body.tilt #screen #tach { right: calc(19% + max(12px, env(safe-area-inset-right)) + 10px); bottom: max(10px, env(safe-area-inset-bottom)); width: 210px; height: 100px; }
@@ -268,6 +272,7 @@
     <div id="tag"><i></i><span id="me"></span></div>
     <div id="speed"><span id="kmh">0</span><small>km/h</small></div>
     <canvas id="tach"></canvas>
+    <canvas id="minimap"></canvas>
     <div id="driftBadge">DRIFT</div>
     <div id="race"></div>
     <div id="big"></div>
@@ -1258,6 +1263,7 @@ const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 function resizeView() {
   // client sizes ignore our CSS turn, so this is the dashboard's own width and height
   view.width = view.clientWidth * devicePixelRatio; view.height = view.clientHeight * devicePixelRatio;
+  if (mmArgs && minimap && (mmCanvas.clientWidth !== minimap.W)) buildMinimap(...mmArgs);   // the map changes size with the mode
 }
 // Tilt mode wants landscape. If the browser shows the page upright anyway (iPhones can't lock it),
 // turn the dashboard a quarter turn ourselves, towards whichever side the phone's top points.
@@ -1302,6 +1308,7 @@ function frame(now) {
     const target = fb.rpm || mySpec.idle;
     shownRpm += (target - shownRpm) * (1 - Math.exp(-(target > shownRpm ? 30 : 18) * dt));
     drawTach(shownRpm, mySpec.redline, fb.v || 0, fb.gr || 1);
+    drawMinimap();
     EngineSound.update(dt, shownRpm, practice && practice.state === 3 ? 0 : input.g);
     // tyre squeal: sliding hard, quick, on tarmac (from the TV's report, or the practice car)
     const pc = practice && practice.car;
@@ -1353,6 +1360,50 @@ function drawView(now, dt) {
   for (const [id, o] of sorted) drawCar(o, id === myId);
 }
 
+// ------------------------------------------------------------------ mini-map
+// The whole track drawn once per track (north up); each frame just adds the cars.
+let minimap = null, mmArgs = null;
+const mmCanvas = document.getElementById('minimap');
+function buildMinimap(c, open, lines) {
+  mmArgs = [c, open, lines];
+  const W = mmCanvas.clientWidth || 104, H = mmCanvas.clientHeight || 104, dpr = devicePixelRatio || 1;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of c) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  const pad = 9, s = Math.min((W - 2 * pad) / Math.max(1, x1 - x0), (H - 2 * pad) / Math.max(1, y1 - y0));
+  const ox = (W - (x1 - x0) * s) / 2 - x0 * s, oy = (H - (y1 - y0) * s) / 2 - y0 * s;
+  const base = document.createElement('canvas'); base.width = W * dpr; base.height = H * dpr;
+  const g = base.getContext('2d'); g.scale(dpr, dpr);
+  g.fillStyle = 'rgba(10,12,16,0.45)'; g.beginPath(); g.roundRect(0, 0, W, H, 12); g.fill();
+  const path = () => { g.beginPath(); c.forEach(([x, y], i) => i ? g.lineTo(x * s + ox, y * s + oy) : g.moveTo(x * s + ox, y * s + oy)); if (!open) g.closePath(); };
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  path(); g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 5; g.stroke();
+  path(); g.strokeStyle = 'rgba(235,238,245,0.9)'; g.lineWidth = 2.4; g.stroke();
+  // start (and finish) marks
+  lines.forEach(([[x, y]], i) => {
+    g.fillStyle = i === 0 ? '#34d399' : '#f43f5e';
+    g.beginPath(); g.arc(x * s + ox, y * s + oy, 3.2, 0, Math.PI * 2); g.fill();
+  });
+  minimap = { base, s, ox, oy, W, H };
+}
+function drawMinimap() {
+  if (!minimap) return;
+  const dpr = devicePixelRatio || 1, { base, s, ox, oy, W, H } = minimap;
+  if (mmCanvas.width !== Math.round(W * dpr)) { mmCanvas.width = Math.round(W * dpr); mmCanvas.height = Math.round(H * dpr); }
+  const g = mmCanvas.getContext('2d');
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, mmCanvas.width, mmCanvas.height); g.drawImage(base, 0, 0);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const mine = cars.get(myId);
+  for (const [id, o] of cars) {
+    if (id === myId) continue;
+    g.fillStyle = '#' + (o.col || 'cccccc'); g.strokeStyle = '#000a'; g.lineWidth = 1;
+    g.beginPath(); g.arc(o.dx * s + ox, o.dy * s + oy, 3, 0, Math.PI * 2); g.fill(); g.stroke();
+  }
+  if (mine) {                                           // you: bigger, ringed in white, on top
+    g.fillStyle = '#' + (mine.col || 'ffc21a'); g.strokeStyle = '#fff'; g.lineWidth = 2;
+    g.beginPath(); g.arc(mine.dx * s + ox, mine.dy * s + oy, 4.6, 0, Math.PI * 2); g.fill(); g.stroke();
+  }
+}
+
 // Build the track outline once: centreline -> left/right edges, kerbs on corners.
 function setTrack(m) {
   if (!Array.isArray(m.pts) || m.pts.length < 8) return;   // not a track we can draw
@@ -1394,6 +1445,7 @@ function setTrack(m) {
   const lines = open && m.start ? [m.start, m.finish] : [[p0[0], p0[1], Math.atan2(p1[1] - p0[1], p1[0] - p0[0])]];
   arena = { c, L, R, kerbs, nrm, hw, walls, open, bounds: m.bounds, marks: m.marks || [],
     lines: lines.filter(Boolean).map(l => [[l[0], l[1]], l[2]]), terrain: m.terrain ? terrainImage(m.terrain) : null };
+  requestAnimationFrame(() => buildMinimap(c, open, arena.lines));   // after layout, so the canvas has its size
   document.title = 'DriftMaestro – ' + trackName;
 }
 
