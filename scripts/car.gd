@@ -107,6 +107,7 @@ var torque_curve: Array[Vector2] = []  ## (rpm, share of peak torque)
 var redline := 7500.0
 var idle_rpm := 900.0
 var cylinders := 4
+var turbo := 0.7                       ## turbo sound level (0 = none)
 var sound_top := 3300.0               ## engine sound: redline plays as this rpm of the recording
 var brake_curve := 1.0                 ## pedal response: >1 smooth, <1 sharp
 var grip_mul := 1.0
@@ -217,6 +218,7 @@ func apply_tune(type_id: String, p_tune: Dictionary) -> void:
 	idle_rpm = float(ty.get("idle", 900))
 	cylinders = int(ty.get("cylinders", 4))
 	sound_top = float(ty.get("sound_top", 3300))
+	turbo = float(ty.get("turbo", 0.7))
 	gear = 1
 	rpm = idle_rpm
 

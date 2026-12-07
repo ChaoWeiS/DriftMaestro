@@ -60,5 +60,10 @@
    "file": "rec_off_3300.wav",
    "rpm": 3300
   }
- ]
+ ],
+ "turbo": {
+  "whistle": "turbo_whistle.wav",
+  "whistle_hz": 5000.0,
+  "blow_off": "turbo_bov.wav"
+ }
 }

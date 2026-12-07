@@ -19,6 +19,10 @@ var _idle_rpm := 850.0
 var _load := 0.0
 var _running := false
 var _lowpass: AudioEffectLowPassFilter
+var _whistle: AudioStreamPlayer
+var _bov: AudioStreamPlayer
+var _boost := 0.0
+var _bov_ready := true
 const BUS := "Engine"
 
 
@@ -48,6 +52,19 @@ func setup() -> void:
 	var info = JSON.parse_string(f.get_as_text())
 	if typeof(info) != TYPE_DICTIONARY:
 		return
+	var turbo: Dictionary = info.get("turbo", {})
+	if not turbo.is_empty():
+		var wl := _make(String(turbo.get("whistle", "")), 1.0, true)
+		if wl:
+			_whistle = wl.player
+			_whistle.bus = "Master"   # the whistle skips the engine's tone filter
+		var bs := load("res://assets/audio/" + String(turbo.get("blow_off", ""))) as AudioStreamWAV
+		if bs:
+			bs = bs.duplicate() as AudioStreamWAV
+			bs.loop_mode = AudioStreamWAV.LOOP_DISABLED
+			_bov = AudioStreamPlayer.new()
+			_bov.stream = bs
+			add_child(_bov)
 	var idle: Dictionary = info.get("idle", {})
 	_idle_rpm = float(idle.get("rpm", 850))
 	for kind: String in ["on", "off"]:
@@ -105,6 +122,7 @@ func update(dt: float, car: DriftCar) -> void:
 	var sr := _idle_rpm + (car.rpm - car.idle_rpm) / maxf(1.0, car.redline - car.idle_rpm) * (car.sound_top - _idle_rpm)
 	_load = lerpf(_load, car.throttle, 1.0 - exp(-12.0 * dt))
 	var master := 0.5 * (0.6 + 0.4 * car.rpm / maxf(1.0, car.redline))
+	_update_turbo(dt, car)
 	if _lowpass:
 		var x := clampf((car.rpm - car.idle_rpm) / maxf(1.0, car.redline - car.idle_rpm), 0.0, 1.0)
 		_lowpass.cutoff_hz = 650.0 + 5400.0 * pow(x, 2.2) * (0.6 + 0.4 * _load)
@@ -117,10 +135,34 @@ func update(dt: float, car: DriftCar) -> void:
 			set[i].player.pitch_scale = clampf(sr / set[i].rpm, 0.1, 8.0)
 
 
+## Boost builds with throttle at higher revs (spooling ~1 s) and drops fast when you lift: then "pssh".
+func _update_turbo(dt: float, car: DriftCar) -> void:
+	if _whistle == null or car.turbo <= 0.0:
+		return
+	var want := car.throttle * clampf((car.rpm - car.redline * 0.4) / (car.redline * 0.35), 0.0, 1.0)
+	var rate := 1.6 if want > _boost else 7.0
+	_boost = lerpf(_boost, want, 1.0 - exp(-rate * dt))
+	_whistle.volume_db = linear_to_db(maxf(car.turbo * 0.1 * pow(_boost, 1.5), 0.0001))
+	_whistle.pitch_scale = 0.55 + 0.45 * _boost
+	if car.throttle > 0.6:
+		_bov_ready = true
+	if _bov and _bov_ready and car.throttle < 0.25 and _boost > 0.4:
+		_bov_ready = false
+		_bov.pitch_scale = randf_range(0.9, 1.1)
+		_bov.volume_db = linear_to_db(car.turbo * 0.45 * minf(1.0, _boost * 1.3))
+		_bov.play()
+
+
 func stop() -> void:
 	if not _running:
 		return
 	_running = false
+	if _whistle:
+		_whistle.queue_free()
+		_whistle = null
+	if _bov:
+		_bov.queue_free()
+		_bov = null
 	for l in _on + _off:
 		l.player.queue_free()
 	_on.clear()

@@ -165,6 +165,53 @@ def best_span(spans, t, f0, hz):
     return best
 
 
+TURBO_HZ = 5000.0
+
+
+def turbo_whistle():
+    """A seamless 1 s turbo whistle at TURBO_HZ: a tone that wavers a little, plus air rush.
+
+    The game pitches it with boost and fades it in as the turbo spools.
+    """
+    n = R
+    t = np.arange(n) / R
+    # gentle wobble; whole-number rates keep the loop seamless
+    wob = 0.004 * np.sin(2 * np.pi * 3 * t) + 0.002 * np.sin(2 * np.pi * 7 * t + 1.0)
+    phase = 2 * np.pi * TURBO_HZ * t + 2 * np.pi * TURBO_HZ * np.cumsum(wob) / R
+    phase -= (phase[-1] + 2 * np.pi * TURBO_HZ / R - 2 * np.pi * TURBO_HZ) * t   # close the loop exactly
+    tone = np.sin(phase) + 0.12 * np.sin(2 * phase)
+    rng = np.random.default_rng(3)
+    spec = np.fft.rfft(rng.normal(0, 1, n))
+    f = np.fft.rfftfreq(n, 1 / R)
+    air = np.fft.irfft(spec * np.exp(-((f - TURBO_HZ * 0.9) / 900) ** 2), n)
+    air /= np.abs(air).max()
+    y = 0.75 * tone + 0.35 * air
+    return y / np.abs(y).max()
+
+
+def blow_off():
+    """Blow-off valve: a burst of air that falls in pitch, with a flutter as it dies away."""
+    n = int(0.65 * R)
+    t = np.arange(n) / R
+    rng = np.random.default_rng(5)
+    noise = rng.normal(0, 1, n)
+    out = np.zeros(n)
+    blk = 256                                           # time-varying band-pass, block by block
+    for i in range(0, n, blk):
+        seg = noise[max(0, i - blk):i + blk * 2]
+        S = np.fft.rfft(seg)
+        f = np.fft.rfftfreq(len(seg), 1 / R)
+        fc = 900 + 2100 * np.exp(-t[i] / 0.18)
+        band = np.exp(-((f - fc) / (fc * 0.45)) ** 2) + 0.25 * np.exp(-((f - fc * 2.2) / (fc * 0.6)) ** 2)
+        y = np.fft.irfft(S * band, len(seg))
+        off = i - max(0, i - blk)
+        out[i:i + blk] = y[off:off + blk][:len(out[i:i + blk])]
+    env = (1 - np.exp(-t / 0.008)) * np.exp(-t / 0.22)
+    flutter = 1 - 0.35 * (t > 0.12) * (0.5 + 0.5 * np.sin(2 * np.pi * 24 * t))
+    y = out * env * flutter
+    return y / np.abs(y).max()
+
+
 if __name__ == '__main__':
     y = load()
     t, f0 = track(y)                                # track first, on the untouched recording
@@ -184,6 +231,9 @@ if __name__ == '__main__':
             write_wav(os.path.join(OUT, fn), loop, 0.9 / peak)
             info[kind].append({'file': fn, 'rpm': rpm})
             print(fn, f'from {span}, pitch {rng[0]:.0f}-{rng[1]:.0f} Hz, {len(loop) / R:.3f}s')
+    write_wav(os.path.join(OUT, 'turbo_whistle.wav'), turbo_whistle(), 0.8)
+    write_wav(os.path.join(OUT, 'turbo_bov.wav'), blow_off(), 0.9)
+    info['turbo'] = {'whistle': 'turbo_whistle.wav', 'whistle_hz': TURBO_HZ, 'blow_off': 'turbo_bov.wav'}
     # low revs on throttle: the smooth (long) loops; the raspy on-throttle ones only higher up
     info['on'] = [e for e in info['off'] if e['rpm'] < SMOOTH_BELOW] + info['on']
     with open(os.path.join(OUT, 'engine.json'), 'w') as f:
