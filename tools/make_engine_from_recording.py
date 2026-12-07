@@ -43,7 +43,7 @@ def load():
     return np.frombuffer(raw, '<i2').astype(float) / 32768
 
 
-def dewhistle(y, above=1500.0, n=1024, hop=128, thresh=1.8, k=61, widen=3):
+def dewhistle(y, above=2500.0, n=1024, hop=128, thresh=2.4, k=61, widen=2):
     """Take out turbo whistle: narrow, steady tones well above the engine's noise.
 
     Short-time spectrum; above `above` Hz, any bin standing more than `thresh` x

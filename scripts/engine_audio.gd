@@ -18,7 +18,7 @@ var _off: Array[Layer] = []
 var _idle_rpm := 850.0
 var _load := 0.0
 var _running := false
-var _lowpass: AudioEffectLowPassFilter
+var _shelf: AudioEffectHighShelfFilter
 var _whistle: AudioStreamPlayer
 var _bov: AudioStreamPlayer
 var _boost := 0.0
@@ -26,7 +26,7 @@ var _bov_ready := true
 const BUS := "Engine"
 
 
-## A bus with a low-pass filter: mellow at low revs, opening to the full rasp near the redline.
+## A bus with a high-shelf filter: full range always, top end turned down a little at low revs.
 func _ensure_bus() -> void:
 	var idx := AudioServer.get_bus_index(BUS)
 	if idx == -1:
@@ -34,11 +34,11 @@ func _ensure_bus() -> void:
 		idx = AudioServer.bus_count - 1
 		AudioServer.set_bus_name(idx, BUS)
 		AudioServer.set_bus_send(idx, "Master")
-		var lp := AudioEffectLowPassFilter.new()
-		lp.cutoff_hz = 900.0
-		lp.resonance = 0.6
-		AudioServer.add_bus_effect(idx, lp)
-	_lowpass = AudioServer.get_bus_effect(idx, 0) as AudioEffectLowPassFilter
+		var hs := AudioEffectHighShelfFilter.new()
+		hs.cutoff_hz = 2500.0
+		hs.gain = db_to_linear(-9.0)
+		AudioServer.add_bus_effect(idx, hs)
+	_shelf = AudioServer.get_bus_effect(idx, 0) as AudioEffectHighShelfFilter
 
 
 func setup() -> void:
@@ -123,9 +123,9 @@ func update(dt: float, car: DriftCar) -> void:
 	_load = lerpf(_load, car.throttle, 1.0 - exp(-12.0 * dt))
 	var master := 0.5 * (0.6 + 0.4 * car.rpm / maxf(1.0, car.redline))
 	_update_turbo(dt, car)
-	if _lowpass:
+	if _shelf:
 		var x := clampf((car.rpm - car.idle_rpm) / maxf(1.0, car.redline - car.idle_rpm), 0.0, 1.0)
-		_lowpass.cutoff_hz = 650.0 + 5400.0 * pow(x, 2.2) * (0.6 + 0.4 * _load)
+		_shelf.gain = db_to_linear(-9.0 + 9.0 * pow(x, 1.4) * (0.7 + 0.3 * _load))
 	for pair in [[_on, sqrt(_load)], [_off, sqrt(1.0 - _load)]]:
 		var set: Array[Layer] = pair[0]
 		var g_set: float = pair[1]

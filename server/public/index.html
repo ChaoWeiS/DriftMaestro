@@ -475,7 +475,7 @@ const EngineSound = {
   build() {
     const ac = this.ac, info = this.info;
     this.master = ac.createGain(); this.master.gain.value = 0;
-    this.tone = ac.createBiquadFilter(); this.tone.type = 'lowpass'; this.tone.Q.value = 0.6; this.tone.frequency.value = 900;
+    this.tone = ac.createBiquadFilter(); this.tone.type = 'highshelf'; this.tone.frequency.value = 2500; this.tone.gain.value = -9;
     this.master.connect(this.tone); this.tone.connect(ac.destination);
     const layer = e => {
       const src = ac.createBufferSource(), g = ac.createGain();
@@ -521,9 +521,9 @@ const EngineSound = {
     }
     this.master.gain.setTargetAtTime(0.5 * (0.6 + 0.4 * rpm / S.redline), t, 0.05);
     this.updateTurbo(dt, rpm, throttle, t);
-    // smooth and round low down, opening up to the full rasp near the redline
+    // full range always; the top end is turned down a little at low revs (smoother) and back up near the redline
     const x = Math.max(0, Math.min(1, (rpm - S.idle) / Math.max(1, S.redline - S.idle)));
-    this.tone.frequency.setTargetAtTime(EngineSound.cutoff(x, this.load), t, 0.05);
+    this.tone.gain.setTargetAtTime(EngineSound.treble(x, this.load), t, 0.05);
   },
   // boost builds with throttle at higher revs (spooling ~1 s), drops fast when you lift: then "pssh"
   updateTurbo(dt, rpm, throttle, t) {
@@ -542,7 +542,7 @@ const EngineSound = {
       b.connect(g); g.connect(this.ac.destination); b.start();
     }
   },
-  cutoff(x, load) { return 650 + 5400 * Math.pow(x, 2.2) * (0.6 + 0.4 * load); },   // tops out ~6 kHz: rasp, no whistle
+  treble(x, load) { return -9 + 9 * Math.pow(x, 1.4) * (0.7 + 0.3 * load); },   // dB above 2.5 kHz: -9 at idle, 0 at the redline
   stop() {
     this.token = null;
     if (this.tone) { try { this.tone.disconnect(); } catch (e) {} this.tone = null; }
