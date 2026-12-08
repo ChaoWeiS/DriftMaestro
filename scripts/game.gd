@@ -92,7 +92,8 @@ func _ready() -> void:
 		if a.begins_with("--shot="):
 			var file := a.substr(7)
 			get_tree().create_timer(float(OS.get_environment("DM_SHOT_AFTER")) if OS.has_environment("DM_SHOT_AFTER") else 4.0).timeout.connect(func():
-				$StartMenu.visible = false
+				if not OS.has_environment("DM_SHOT_MENU"):
+					$StartMenu.visible = false
 				await get_tree().process_frame
 				await get_tree().process_frame
 				get_viewport().get_texture().get_image().save_png(file); get_tree().quit())
