@@ -240,6 +240,7 @@ wss.on('connection', (ws, req) => {
     if (!room) return;
 
     if (ws.role === 'phone') {
+      if (m.t === 'start') { send(room.host, { t: 'start', id: ws.id }); return; }   // a driver's "Start race"
       if (m.t === 'in') {
         // forward straight away, sanitised; this is the hot path (~60/s per phone)
         send(room.host, `{"t":"in","id":"${ws.id}","s":${num(m.s, -1, 1).toFixed(3)},"k":${m.k ? 1 : 0},` +

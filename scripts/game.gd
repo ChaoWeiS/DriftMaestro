@@ -90,6 +90,12 @@ func _ready() -> void:
 				_start_multi(track_files[0], 2, true)
 				add_player("kb1", "Test car")
 				start_race()
+			"--autostart=lobby":      # multiplayer, free driving, waiting for someone to start
+				_start_multi(track_files[0], 2, true)
+				if OS.has_environment("DM_TEST_STOP_AFTER"):   # testing: end the race after a while
+					race_state_changed.connect(func():
+						if state == State.COUNTDOWN:
+							get_tree().create_timer(float(OS.get_environment("DM_TEST_STOP_AFTER"))).timeout.connect(to_lobby))
 			"--autostart=bodies":     # every car body on the grid at once
 				_start_multi(track_files[0], 2, true)
 				var bodies: Array = DriftCar.cars_data().get("bodies", [])

@@ -38,6 +38,7 @@ var _last_state := WebSocketPeer.STATE_CLOSED
 var _retry_in := 0.0
 var _fb_timer := 0.0
 var _net_ids: Array[String] = []
+var _waiting: Array[Dictionary] = []   # joins held while a race is on (they come in when it ends)
 var active := false                 # only in Multiplayer (game.gd calls start / stop)
 var _attempts := 0
 var _server_ver := "?"
@@ -52,6 +53,7 @@ var _http: HTTPRequest
 
 func _ready() -> void:
 	game.track_changed.connect(func(): _send_map())
+	game.race_state_changed.connect(_on_race_state)
 	if ProjectSettings.has_setting("driftmaestro/server_url"):
 		var configured := String(ProjectSettings.get_setting("driftmaestro/server_url")).strip_edges()
 		if configured != "":
@@ -135,6 +137,34 @@ func _process(dt: float) -> void:
 	_last_state = state
 
 
+## Can drivers join now? Yes while free driving and on the results screen; no from the
+## countdown until the race ends.
+func _race_open() -> bool:
+	return int(game.state) == 0 or int(game.state) == 3     # game.gd State: LOBBY 0, RESULTS 3
+
+
+func _on_race_state() -> void:
+	if _race_open() and not _waiting.is_empty():
+		var held := _waiting.duplicate()
+		_waiting.clear()
+		for m in held:
+			_handle(JSON.stringify(m))
+	_update_join_text()
+
+
+func _update_join_text() -> void:
+	if room_code == "" or game.mode != "multi":
+		return
+	if _race_open():
+		_title.text = "Scan to join"
+		_info.text = "or open  %s\nand enter code  %s" % [join_url.split("?")[0], room_code]
+	else:
+		_title.text = "Race on"
+		_info.text = "Joining is closed until\nthis race finishes.\n\nCode  %s" % room_code
+		if not _waiting.is_empty():
+			_info.text += "\n\n%d waiting to join" % _waiting.size()
+
+
 func _handle(text: String) -> void:
 	var m = JSON.parse_string(text)
 	if typeof(m) != TYPE_DICTIONARY:
@@ -142,8 +172,18 @@ func _handle(text: String) -> void:
 	match String(m.get("t", "")):
 		"in":
 			game.set_player_input(String(m.id), float(m.s), int(m.k) == 1, float(m.g), float(m.b), int(m.h) == 1)
+		"start":
+			# a driver pressed "Start race" on their phone (lobby or results only)
+			if game.mode == "multi" and game.players.has(String(m.id)) and _race_open():
+				game.start_race()
 		"join":
 			var id := String(m.id)
+			if game.mode == "multi" and not _race_open():
+				# a race is on: no joining mid-race. Hold them and let them in when it ends.
+				_waiting.append(m)
+				_send({"t": "wait", "id": id, "msg": "A race is on.<br>You'll join when it finishes."})
+				_update_join_text()
+				return
 			if game.mode == "single" and game.solo_id != "" and game.solo_id != id:
 				# single player already has its driver: tell this phone, then let it go
 				_send({"t": "full", "id": id, "msg": "This is a single-player game and it already has a driver."})
@@ -160,6 +200,7 @@ func _handle(text: String) -> void:
 				game.solo_phone_joined(id)
 		"leave":
 			var id := String(m.id)
+			_waiting = _waiting.filter(func(w): return String(w.id) != id)
 			game.remove_player(id)
 			_net_ids.erase(id)
 			if game.mode == "single" and id == game.solo_id:

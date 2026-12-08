@@ -63,6 +63,10 @@
   #big { position: absolute; left: 0; right: 0; top: 34%; text-align: center; font-size: 84px; font-weight: 800;
     text-shadow: 0 4px 12px #000; pointer-events: none; }
   #big.small { font-size: 34px; }
+  #startRace { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); padding: 14px 34px; border: 0;
+    border-radius: 99px; background: var(--paint); color: #111; font: inherit; font-size: 22px; font-weight: 800;
+    letter-spacing: 1px; box-shadow: 0 4px 14px #0008; z-index: 3; }
+  body.tilt #startRace { top: 26%; }
   #status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #000a;
     font-size: 18px; text-align: center; padding: 20px; }
 
@@ -282,6 +286,7 @@
     <div id="driftBadge">DRIFT</div>
     <div id="race"></div>
     <div id="big"></div>
+    <button id="startRace" class="hidden" type="button">Start race</button>
     <div id="status" class="hidden"></div>
     <button id="menuBtn" aria-label="Menu">☰</button>
     <div id="menu" class="hidden">
@@ -1063,6 +1068,7 @@ function connect() {
         setMode(mode);
         break;
       case 'assign':
+        showStatus('');   // in (after waiting for a race to end)
         setPaint(m.color);
         break;
       case 'fb':
@@ -1080,6 +1086,9 @@ function connect() {
       case 'full':      // single-player game that already has its driver
         leaveGame();
         $('err').textContent = m.msg || 'That game is full.';
+        break;
+      case 'wait':      // a race is on: the TV lets us in when it finishes
+        showStatus(m.msg || 'A race is on. You\'ll join when it finishes.');
         break;
       case 'host_back': showStatus(''); break;
       case 'error':
@@ -1099,6 +1108,8 @@ function connect() {
     }
   };
 }
+$('startRace').onclick = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'start' })); };
+
 function showStatus(html) {
   $('status').innerHTML = html;
   $('status').classList.toggle('hidden', !html);
@@ -1226,6 +1237,9 @@ function onFeedback() {
   else if (st === 2 && fb.fin) { big.textContent = `You finished ${ordinal(fb.fin)}!`; big.classList.add('small'); }
   else if (st === 3) { big.textContent = fb.fin ? `${ordinal(fb.fin)} place` : 'Race over'; big.classList.add('small'); }
   else big.textContent = '';
+  // anyone can start the race from their phone, while free driving or after a race
+  $('startRace').classList.toggle('hidden', !!practice || !(st === 0 || st === 3));
+  $('startRace').textContent = st === 3 ? 'Race again' : 'Start race';
   $('driftBadge').classList.toggle('on', !!fb.d);
   const now = performance.now();
   if (fb.d && !wasDrifting) buzz(40);
