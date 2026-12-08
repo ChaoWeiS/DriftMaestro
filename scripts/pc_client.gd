@@ -38,8 +38,8 @@ var _tach: Tachometer
 var _engine: EngineAudio
 var _code_in: LineEdit
 var _name_in: LineEdit
-var _type_btn: OptionButton
-var _body_btn: OptionButton
+var _type_cards := {}
+var _body_cards := {}             # body id -> Button
 var _cars_data := {}
 
 
@@ -121,13 +121,19 @@ func _build_ui() -> void:
 	_car_type = String(cf.get_value("driver", "car", "street"))
 	_body = String(cf.get_value("driver", "body", "gt"))
 
-	_form = PanelContainer.new()
-	_form.set_anchors_preset(Control.PRESET_CENTER)
-	_form.custom_minimum_size = Vector2(620, 0)
-	_form.position = Vector2(-310, -260)
+	_form = CenterContainer.new()           # the join panel, centred on the screen
+	_form.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.09, 0.1, 0.12, 0.94)
+	sb.set_corner_radius_all(14)
+	sb.set_content_margin_all(26)
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.custom_minimum_size = Vector2(800, 0)
+	_form.add_child(panel)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 14)
-	_form.add_child(box)
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
 	var title := Label.new()
 	title.text = "Drive from this PC"
 	title.add_theme_font_size_override("font_size", 40)
@@ -135,14 +141,14 @@ func _build_ui() -> void:
 	var sub := Label.new()
 	sub.text = "Join a race running on a TV: enter the room code shown on the TV.\nDrive with WASD / arrow keys + Space, or a gamepad (stick, triggers, A/B handbrake), and see it in 3D here. Gamepad Start joins."
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD
-	sub.custom_minimum_size = Vector2(580, 0)
+	sub.custom_minimum_size = Vector2(740, 0)
 	box.add_child(sub)
 	_code_in = _field(box, "Room code", code_from_url())
 	_code_in.max_length = 6
 	_name_in = _field(box, "Your name", _name)
 	_name_in.max_length = 14
-	_type_btn = _options(box, "Car type", _cars_data.get("types", []), _car_type)
-	_body_btn = _options(box, "Car", _cars_data.get("bodies", []), _body)
+	_type_picker(box)
+	_body_picker(box)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	box.add_child(row)
@@ -220,13 +226,90 @@ func _options(box: Control, label: String, items: Array, pick: String) -> Option
 	return o
 
 
+## Handling (Street / Drifter / Racer): three buttons, the picked one outlined.
+func _type_picker(box: Control) -> void:
+	var l := Label.new()
+	l.text = "Handling"
+	box.add_child(l)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	box.add_child(row)
+	var group := ButtonGroup.new()
+	for t in _cars_data.get("types", []):
+		var id := String(t.id)
+		var btn := Button.new()
+		btn.toggle_mode = true
+		btn.button_group = group
+		btn.text = String(t.get("name", id))
+		btn.tooltip_text = String(t.get("blurb", ""))
+		btn.custom_minimum_size = Vector2(150, 48)
+		btn.add_theme_font_size_override("font_size", 22)
+		_card_style(btn)
+		btn.button_pressed = id == _car_type
+		btn.pressed.connect(func(): _car_type = id)
+		row.add_child(btn)
+		_type_cards[id] = btn
+
+
+## Picked = yellow outline (like the phone's garage).
+func _card_style(btn: Button) -> void:
+	for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.16, 0.17, 0.2) if state.begins_with("hover") or state == "normal" else Color(0.2, 0.18, 0.1)
+		if state == "normal":
+			st.bg_color = Color(0.14, 0.15, 0.18)
+		st.set_corner_radius_all(10)
+		st.set_content_margin_all(6)
+		if state.ends_with("pressed"):
+			st.set_border_width_all(3)
+			st.border_color = Color(1.0, 0.75, 0.1)
+		if state == "focus":
+			st.draw_center = false
+			st.set_border_width_all(2)
+			st.border_color = Color(1, 1, 1, 0.5)
+		btn.add_theme_stylebox_override(state, st)
+
+
+## The cars as pictures (their own top-down art), like the phone's garage.
+func _body_picker(box: Control) -> void:
+	var l := Label.new()
+	l.text = "Car"
+	box.add_child(l)
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 10)
+	row.add_theme_constant_override("v_separation", 10)
+	box.add_child(row)
+	var group := ButtonGroup.new()
+	for b in _cars_data.get("bodies", []):
+		var id := String(b.id)
+		var art := "res://assets/sprites/cars/%s/body.png" % id
+		var btn := Button.new()
+		btn.toggle_mode = true
+		btn.button_group = group
+		btn.custom_minimum_size = Vector2(140, 104)
+		_card_style(btn)
+		if ResourceLoader.exists(art):
+			btn.icon = load(art)
+		btn.expand_icon = true
+		btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		btn.text = String(b.get("name", id))
+		btn.tooltip_text = String(b.get("blurb", ""))
+		btn.button_pressed = id == _body
+		btn.pressed.connect(func(): _body = id)
+		row.add_child(btn)
+		_body_cards[id] = btn
+	if not _body_cards.has(_body) and not _body_cards.is_empty():
+		_body = _body_cards.keys()[0]
+		_body_cards[_body].button_pressed = true
+
+
 func _join() -> void:
 	_room = _code_in.text.to_upper().strip_edges()
 	_name = _name_in.text.strip_edges()
 	if _name == "":
 		_name = "Driver"
-	_car_type = String(_type_btn.get_item_metadata(_type_btn.selected)) if _type_btn.item_count > 0 else "street"
-	_body = String(_body_btn.get_item_metadata(_body_btn.selected)) if _body_btn.item_count > 0 else "gt"
+
 	if _room.length() < 3:
 		_status.text = "Enter the room code from the TV"
 		return
@@ -449,7 +532,7 @@ func _input(event: InputEvent) -> void:
 
 func _cycle_camera() -> void:
 	if _my_id != "":
-		_view.cam_mode = (_view.cam_mode + 1) % 3
+		_view.cam_mode = (_view.cam_mode + 1) % View3D.CHASE_VIEWS.size()
 
 
 func _start_race() -> void:

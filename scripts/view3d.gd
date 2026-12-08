@@ -24,7 +24,7 @@ var sun: DirectionalLight3D
 var _world: Node3D                  # road, ground and walls of the current track
 var _walls_built := -1.0
 var chase: DriftCar = null          ## PC driver: follow this car from behind instead of the 2D framing
-var cam_mode := 0                   ## with chase: 0 close behind, 1 further back, 2 high above
+var cam_mode := 0                   ## with chase: see CHASE_VIEWS
 var _chase_dir := Vector2.RIGHT
 var _cars := {}                     # DriftCar -> {root, body, wheels, base, spin, hint, body_id, label}
 static var _model_cache := {}
@@ -75,7 +75,7 @@ func _ready() -> void:
 func _process(_dt: float) -> void:
 	if game == null:
 		return
-	var active: bool = game.track != null and (chase != null or (cam2d != null and cam2d.is_current()))
+	var active: bool = game.track != null and ((chase != null and (cam2d == null or not game.get("editing_now"))) or (cam2d != null and cam2d.is_current()))
 	visible = active
 	camera.current = active
 	_show_2d(not active)
@@ -86,7 +86,7 @@ func _process(_dt: float) -> void:
 		_walls_built = walls_now
 		_build_track(game.track)
 	_sync_cars()
-	if chase != null and _cars.has(chase):
+	if chase != null and _cars.has(chase) and cam_mode < CHASE_VIEWS.size():
 		_follow_chase(_dt)
 	else:
 		_follow_camera()
@@ -102,6 +102,7 @@ func _show_2d(on: bool) -> void:
 # ------------------------------------------------------------------ camera
 
 func _follow_camera() -> void:
+	camera.fov = FOV
 	var vp := get_viewport().get_visible_rect().size
 	var z := maxf(cam2d.zoom.x, 0.0001)
 	var target2 := cam2d.get_screen_center_position() / M
@@ -117,25 +118,51 @@ func _follow_camera() -> void:
 	sun.directional_shadow_max_distance = clampf(d * 2.0, 80.0, 600.0)
 
 
-## Behind your own car (PC driver). The view swings round with the car, leaning towards
-## where it's actually going when it slides, so a drift stays on screen.
+## Your own car's views (PC driver, or single player). C / gamepad Y cycles through:
+##   behind      locked behind the car, turning with it (default): the whole rear of the car and
+##               some road below it in view
+##   drift view  swings towards where the car is actually going, so a slide stays in view
+##   far behind  further back and higher, locked like the first
+##   cockpit     the driver's seat, just for fun
+##   high above  looking down on the car
+const CHASE_VIEWS := [
+	# name, back, up, look ahead (m), follow sharpness, swing towards the slide, field of view
+	["behind", 7.4, 2.3, 7.0, 14.0, false, 52.0],
+	["drift view", 7.4, 2.4, 7.0, 4.0, true, 52.0],
+	["far behind", 11.5, 4.0, 10.0, 12.0, false, 48.0],
+	["cockpit", 0.0, 0.0, 0.0, 0.0, false, 85.0],
+	["high above", 22.0, 30.0, 4.0, 6.0, false, 40.0],
+]
+
+
+func view_name() -> String:
+	return String(CHASE_VIEWS[cam_mode][0]) if cam_mode < CHASE_VIEWS.size() else "TV view"
+
+
 func _follow_chase(dt: float) -> void:
 	var car := chase
 	var root := _cars[car].root as Node3D
-	var fwd := car.forward()
-	var dir := fwd
-	if car.velocity.length() > 4.0:
-		dir = (fwd + car.velocity.normalized()).normalized()
-	var a := lerp_angle(_chase_dir.angle(), dir.angle(), 1.0 - exp(-4.0 * dt))
-	_chase_dir = Vector2.from_angle(a)
-	var params: Array = [[7.0, 2.5, 7.0], [12.0, 4.8, 9.0], [22.0, 30.0, 4.0]][cam_mode]
-	var back := Vector3(_chase_dir.x, 0, _chase_dir.y)
-	var at := root.position + Vector3(0, 0.9, 0)
-	camera.position = at - back * float(params[0]) + Vector3(0, float(params[1]), 0)
-	camera.look_at(at + back * float(params[2]), Vector3.UP)
-	camera.near = 0.1
+	var v: Array = CHASE_VIEWS[cam_mode % CHASE_VIEWS.size()]
+	camera.fov = float(v[6])
 	camera.far = 3000.0
 	sun.directional_shadow_max_distance = 120.0
+	if String(v[0]) == "cockpit":
+		# the driver's head: left seat, just behind the middle, turning and tilting with the car
+		var eye := root.global_transform * Vector3(0.36, 1.42, 0.3)
+		camera.global_transform = Transform3D(root.global_transform.basis * Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, deg_to_rad(-5.0)), eye)
+		camera.near = 0.03
+		_chase_dir = car.forward()
+		return
+	camera.near = 0.1
+	var dir := car.forward()
+	if bool(v[5]) and car.velocity.length() > 4.0:
+		dir = (dir + car.velocity.normalized()).normalized()
+	var a := lerp_angle(_chase_dir.angle(), dir.angle(), 1.0 - exp(-float(v[4]) * dt))
+	_chase_dir = Vector2.from_angle(a)
+	var back := Vector3(_chase_dir.x, 0, _chase_dir.y)
+	var at := root.position + Vector3(0, 0.9, 0)
+	camera.position = at - back * float(v[1]) + Vector3(0, float(v[2]), 0)
+	camera.look_at(at + back * float(v[3]), Vector3.UP)
 
 
 func _height_at(p: Vector2, hint: int) -> float:

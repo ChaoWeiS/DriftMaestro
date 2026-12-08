@@ -44,6 +44,8 @@ var state_time := 0.0               # seconds in the current state
 var race_time := 0.0
 var finishers: Array[String] = []
 var mode := ""                      # "", "single" or "multi"
+var view3d: View3D
+var editing_now := false
 var solo_id := ""                   # single player: the one car ("solo" = keyboard/gamepad, else a phone's id)
 var solo_phone := false             # single player driven by a phone
 var solo_ctl := ""                  # "wheel" / "tilt": the phone opens straight into this
@@ -68,9 +70,11 @@ var _results: HBoxContainer             # single player: buttons after a race
 
 
 func _ready() -> void:
-	var view := View3D.new()          # 3d branch: draw the race in 3D
-	add_child(view)
-	view.setup(self, $Camera)
+	view3d = View3D.new()             # 3d branch: draw the race in 3D
+	add_child(view3d)
+	view3d.setup(self, $Camera)
+	if OS.has_environment("DM_CAM"):        # testing: start in this camera view
+		view3d.cam_mode = int(OS.get_environment("DM_CAM"))
 	if OS.has_environment("DM_SHOT_TRACK"):   # testing: show this track (file name) and maybe zoom out
 		get_tree().create_timer(0.3).timeout.connect(func():
 			load_track("res://tracks/" + OS.get_environment("DM_SHOT_TRACK"))
@@ -569,6 +573,9 @@ func race_position(id: String) -> int:
 const MAX_STEP := 1.0 / 120.0
 
 func _process(dt: float) -> void:
+	# single player in 3D drives from behind the car (multiplayer keeps the TV's overhead view)
+	editing_now = $Editor.editing
+	view3d.chase = players[solo_id].car if mode == "single" and players.has(solo_id) else null
 	# Simulate every rendered frame (split into small steps) rather than at a
 	# fixed physics rate: no stepping/judder on 120-144 Hz screens.
 	dt = minf(dt, 0.1)
@@ -586,8 +593,16 @@ func _process(dt: float) -> void:
 	_update_tach_and_sound(dt)
 
 
+## Single player in 3D: driving views behind your car (C / gamepad Y), then the TV's overhead view.
+func _cycle_camera() -> void:
+	view3d.cam_mode = (view3d.cam_mode + 1) % (View3D.CHASE_VIEWS.size() + 1)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if $Editor.editing or mode == "":
+		return
+	if mode == "single" and event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_Y:
+		_cycle_camera()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_ESCAPE:
@@ -596,6 +611,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mode == "single":
 			if event.physical_keycode == KEY_R or event.physical_keycode == KEY_F5:
 				_race_again()
+			elif event.physical_keycode == KEY_C:
+				_cycle_camera()
 			return
 		match event.physical_keycode:
 			KEY_F1:
