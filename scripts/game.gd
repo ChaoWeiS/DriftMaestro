@@ -141,6 +141,13 @@ func _start_single(file: String, p_laps: int, walls: bool, phone_mode: String = 
 ## Single player with a phone: the phone has joined, off we go.
 func solo_phone_joined(id: String) -> void:
 	solo_id = id
+	# the car picked on the TV's setup screen; the phone's tuning sliders still apply
+	if players.has(id):
+		var car: DriftCar = players[id].car
+		var t: Dictionary = car.tune.duplicate()
+		t.erase("drive")                 # the picked car's own drivetrain
+		t["body"] = $StartMenu.solo_body
+		car.apply_tune($StartMenu.solo_type, t)
 	start_race()
 	_apply_mode_ui()
 
