@@ -68,6 +68,22 @@ var _results: HBoxContainer             # single player: buttons after a race
 
 
 func _ready() -> void:
+	var view := View3D.new()          # 3d branch: draw the race in 3D
+	add_child(view)
+	view.setup(self, $Camera)
+	if OS.has_environment("DM_SHOT_DRIVE"):   # testing: every car floors it and slides
+		get_tree().process_frame.connect(func():
+			if state == State.RACE:
+				for id in players:
+					players[id].car.set_inputs(0.8, true, 1.0, 0.0, race_time > 2.5))
+	for a in OS.get_cmdline_user_args():     # --shot=file.png: save a screenshot after a few seconds (testing)
+		if a.begins_with("--shot="):
+			var file := a.substr(7)
+			get_tree().create_timer(float(OS.get_environment("DM_SHOT_AFTER")) if OS.has_environment("DM_SHOT_AFTER") else 4.0).timeout.connect(func():
+				$StartMenu.visible = false
+				await get_tree().process_frame
+				await get_tree().process_frame
+				get_viewport().get_texture().get_image().save_png(file); get_tree().quit())
 	_build_controls()
 	reload_track_list()
 	if not track_files.is_empty():
