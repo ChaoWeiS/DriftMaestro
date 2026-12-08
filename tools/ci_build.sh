@@ -24,6 +24,13 @@ $GODOT --headless --export-release "Web" "$WEB/index.html"
 # Browsers cache GitHub Pages files for ~10 min: version the game data so a refresh gets the new one
 sed -i "s/\"executable\":\"index\",/\"executable\":\"index\",\"mainPack\":\"index.pck?v=$BUILD_NO\",/" "$WEB/index.html"
 grep -o '"mainPack":"[^"]*"' "$WEB/index.html"
+# web/sw.js in this checkout (the 3d branch): keep the engine and game data in the browser
+if [ -f web/sw.js ]; then
+  ENGINE=$($GODOT --version | tr -d '\r\n' | tr -c 'A-Za-z0-9.' '-')
+  sed -e "s/__BUILD__/$BUILD_NO/" -e "s/__ENGINE__/$ENGINE/" web/sw.js > "$WEB/sw.js"
+  sed -i "s#</head>#<script>if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{});}</script></head>#" "$WEB/index.html"
+  grep -c "serviceWorker" "$WEB/index.html"; head -c 300 "$WEB/sw.js" | tail -c 120
+fi
 if [ -n "$WIN" ]; then
   mkdir -p "$(dirname "$WIN")"
   $GODOT --headless --export-release "Windows" "$WIN"
