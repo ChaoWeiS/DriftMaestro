@@ -164,7 +164,7 @@ func _start_single(file: String, p_laps: int, walls: bool, phone_mode: String = 
 		$NetHost.start()
 	else:
 		solo_id = "solo"
-		var car: DriftCar = add_player("solo", "You", Color(1.0, 0.75, 0.1))
+		var car: DriftCar = add_player("solo", "You", $StartMenu.solo_color)
 		car.apply_tune($StartMenu.solo_type, {"body": $StartMenu.solo_body})   # the car picked on the setup screen
 		start_race()
 	_apply_mode_ui()
@@ -180,6 +180,7 @@ func solo_phone_joined(id: String) -> void:
 		t.erase("drive")                 # the picked car's own drivetrain
 		t["body"] = $StartMenu.solo_body
 		car.apply_tune($StartMenu.solo_type, t)
+		car.paint_color = $StartMenu.solo_color
 	start_race()
 	_apply_mode_ui()
 
@@ -293,6 +294,28 @@ func add_player(id: String, player_name: String, color: Variant = null) -> Drift
 	if state == State.COUNTDOWN:
 		car.frozen = true
 	return car
+
+
+## A driver's chosen colour, unless another car already wears it (then the closest free one).
+func set_chosen_colour(id: String, c: Color) -> void:
+	if not players.has(id):
+		return
+	var taken := func(col: Color) -> bool:
+		for pid in players:
+			var pc: Color = players[pid].car.paint_color
+			if pid != id and Vector3(pc.r - col.r, pc.g - col.g, pc.b - col.b).length() < 0.02:
+				return true
+		return false
+	if taken.call(c):
+		var best := Color.WHITE
+		var best_d := INF
+		for p in PALETTE:
+			var d := Vector3(p.r - c.r, p.g - c.g, p.b - c.b).length()
+			if not taken.call(p) and d < best_d:
+				best_d = d
+				best = p
+		c = best if best_d < INF else c
+	players[id].car.paint_color = c
 
 
 func _free_colour() -> Color:

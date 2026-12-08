@@ -36,6 +36,8 @@ var _controls_row: HBoxContainer
 var _car_row: HBoxContainer          # single player with keyboard / gamepad: pick the car (pictures)
 var solo_type := "street"            # read by game.gd when the race starts
 var solo_body := "gt"
+var solo_color := Color(1.0, 0.75, 0.1)
+var _color_buttons: Array[Button] = []
 var _type_buttons := {}
 var _body_buttons := {}
 const SOLO_CAR := "user://solo_car.cfg"
@@ -272,6 +274,10 @@ func _update_setup() -> void:
 	_laps_plus.visible = not one_run
 	_controls_row.visible = _setup_for == "single"
 	_car_row.visible = _setup_for == "single"     # keyboard, gamepad or a phone: the car is picked here
+	(_car_row.get_meta("colours") as Control).visible = _car_row.visible
+	for sw in _color_buttons:
+		var sc: Color = sw.get_meta("colour")
+		sw.button_pressed = Vector3(sc.r - solo_color.r, sc.g - solo_color.g, sc.b - solo_color.b).length() < 0.02
 	for id: String in _type_buttons:
 		(_type_buttons[id] as Button).button_pressed = id == solo_type
 	for id: String in _body_buttons:
@@ -300,6 +306,7 @@ func _build_car_row() -> void:
 	cf.load(SOLO_CAR)
 	solo_type = String(cf.get_value("car", "type", "street"))
 	solo_body = String(cf.get_value("car", "body", "gt"))
+	solo_color = Color.html(String(cf.get_value("car", "color", "#ffbf1a")))
 	var data := DriftCar.cars_data()
 	_car_row = HBoxContainer.new()
 	_car_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -342,6 +349,32 @@ func _build_car_row() -> void:
 		b.pressed.connect(func(): _pick_car(solo_type, id))
 		_car_row.add_child(b)
 		_body_buttons[id] = b
+	# colour swatches, under the cars
+	var colours := HBoxContainer.new()
+	colours.alignment = BoxContainer.ALIGNMENT_CENTER
+	colours.add_theme_constant_override("separation", 8)
+	_car_row.add_sibling(colours)
+	_car_row.set_meta("colours", colours)
+	for c: Color in preload("res://scripts/game.gd").PALETTE:
+		var sw := Button.new()
+		sw.custom_minimum_size = Vector2(40, 40)
+		sw.toggle_mode = true
+		sw.tooltip_text = "Paint"
+		for state in ["normal", "hover", "pressed", "hover_pressed"]:
+			var st := StyleBoxFlat.new()
+			st.bg_color = c
+			st.set_corner_radius_all(20)
+			if state.ends_with("pressed"):
+				st.set_border_width_all(4)
+				st.border_color = Color.WHITE
+			elif state == "hover":
+				st.set_border_width_all(2)
+				st.border_color = Color(1, 1, 1, 0.6)
+			sw.add_theme_stylebox_override(state, st)
+		sw.set_meta("colour", c)
+		sw.pressed.connect(func(): _pick_colour(c))
+		colours.add_child(sw)
+		_color_buttons.append(sw)
 	if not _body_buttons.has(solo_body) and not _body_buttons.is_empty():
 		solo_body = _body_buttons.keys()[0]
 
@@ -349,11 +382,22 @@ func _build_car_row() -> void:
 func _pick_car(type_id: String, body_id: String) -> void:
 	solo_type = type_id
 	solo_body = body_id
+	_save_solo_car()
+	_update_setup()
+
+
+func _pick_colour(c: Color) -> void:
+	solo_color = c
+	_save_solo_car()
+	_update_setup()
+
+
+func _save_solo_car() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("car", "type", solo_type)
 	cf.set_value("car", "body", solo_body)
+	cf.set_value("car", "color", "#" + solo_color.to_html(false))
 	cf.save(SOLO_CAR)
-	_update_setup()
 
 
 ## Picked = yellow outline.
