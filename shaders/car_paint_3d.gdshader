@@ -16,7 +16,8 @@ void fragment() {
 	vec3 c = texture(albedo_tex, UV).rgb;
 	float m = texture(paint_uv, UV).r;
 	float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-	vec3 tinted = clamp(paint_color.rgb * (l / paint_luma), 0.0, 1.0);
+	// keep the shading of the original paint, but never brighten it past ~1.3x (dark paints blow out)
+	vec3 tinted = paint_color.rgb * clamp(l / paint_luma, 0.15, 1.3);
 	ALBEDO = mix(c, tinted, m);
 	vec4 rm = texture(rm_tex, UV);
 	ROUGHNESS = has_rm > 0.5 ? mix(rm.g, 0.28, m * 0.6) : 0.5;   // paint a bit glossier

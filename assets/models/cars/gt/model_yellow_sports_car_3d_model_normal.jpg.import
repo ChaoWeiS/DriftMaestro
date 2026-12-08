@@ -2,13 +2,10 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cn65b1pifqhbq"
+uid="uid://tu8f183xghbv"
 path="res://.godot/imported/model_yellow_sports_car_3d_model_normal.jpg-775a458bf6066b3988022a9111ec49c8.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "78013999f42e45e9cae9e2817802c0e6"
 }
 
 [deps]
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

@@ -208,15 +208,24 @@ func _sync_cars() -> void:
 			_cars.erase(car)
 
 
+## A car's 3D model file: model.glb, or model.gltf (+ its .bin and textures).
+static func model_path(body: String) -> String:
+	for ext: String in ["glb", "gltf"]:
+		var p := MODELS_DIR + body + "/model." + ext
+		if ResourceLoader.exists(p):
+			return p
+	return ""
+
+
 static func _model_scene(body: String) -> PackedScene:
 	if not _model_cache.has(body):
-		var p := MODELS_DIR + body + "/model.glb"
-		_model_cache[body] = load(p) if ResourceLoader.exists(p) else load(MODELS_DIR + "gt/model.glb")
+		var p := model_path(body)
+		_model_cache[body] = load(p if p != "" else MODELS_DIR + "gt/model.glb")
 	return _model_cache[body]
 
 
 func _make_car(car: DriftCar) -> Dictionary:
-	var body := car.body_id if ResourceLoader.exists(MODELS_DIR + car.body_id + "/model.glb") else "gt"
+	var body := car.body_id if model_path(car.body_id) != "" else "gt"
 	var root := Node3D.new()
 	add_child(root)
 	var model := _model_scene(body).instantiate() as Node3D
@@ -228,13 +237,17 @@ func _make_car(car: DriftCar) -> Dictionary:
 	var paint_tex: Texture2D = load(MODELS_DIR + body + "/paint_uv.png") if ResourceLoader.exists(MODELS_DIR + body + "/paint_uv.png") else null
 	var wheels := {}
 	var parts: Array[Node3D] = []          # what leans with the body
+	# older models (the GT) share one texture between body and wheels; the converted ones have
+	# a texture per part, and only the body's is painted
+	var single_texture := bool(info.get("single_texture", body == "gt"))
 	var mats: Array[ShaderMaterial] = []
 	for n in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		for s in mi.mesh.get_surface_count():
 			var sm := mi.get_active_material(s)
-			if sm is BaseMaterial3D and (sm as BaseMaterial3D).albedo_texture != null and paint_tex != null:
+			if sm is BaseMaterial3D and (sm as BaseMaterial3D).albedo_texture != null and paint_tex != null \
+					and (not mi.name.begins_with("Wheel_") or single_texture):
 				var bm := sm as BaseMaterial3D
 				var shm := ShaderMaterial.new()
 				shm.shader = PAINT_SHADER

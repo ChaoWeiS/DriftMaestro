@@ -22,21 +22,30 @@ if '--hue' in args:
         a, b = spec.split('-'); hue = (float(a), float(b))
 min_sat = float(args[args.index('--sat') + 1]) if '--sat' in args else 0.35
 
-data = open(src, 'rb').read()
-jlen = struct.unpack('<I', data[12:16])[0]
-gj = json.loads(data[20:20 + jlen])
-binc = data[20 + jlen + 8:]
-# the base-colour image of the first material that has one
+if src.endswith('.gltf'):
+    gj = json.load(open(src)); binc = b''
+else:
+    data = open(src, 'rb').read()
+    jlen = struct.unpack('<I', data[12:16])[0]
+    gj = json.loads(data[20:20 + jlen])
+    binc = data[20 + jlen + 8:]
+# the base-colour image of the body's material (named Body..., else the first with a texture)
 img_index = None
-for m in gj.get('materials', []):
+mats = gj.get('materials', [])
+mats = sorted(mats, key=lambda m: 0 if m.get('name', '').lower().startswith('body') else 1)
+for m in mats:
     t = m.get('pbrMetallicRoughness', {}).get('baseColorTexture')
     if t is not None:
         img_index = gj['textures'][t['index']]['source']; break
 if img_index is None:
     sys.exit('no base colour texture in ' + src)
-bv = gj['bufferViews'][gj['images'][img_index]['bufferView']]
-off = bv.get('byteOffset', 0)
-im = Image.open(io.BytesIO(binc[off:off + bv['byteLength']])).convert('RGB')
+imgdef = gj['images'][img_index]
+if 'uri' in imgdef:                    # a separate image file next to the .gltf
+    im = Image.open(os.path.join(os.path.dirname(src), imgdef['uri'])).convert('RGB')
+else:
+    bv = gj['bufferViews'][imgdef['bufferView']]
+    off = bv.get('byteOffset', 0)
+    im = Image.open(io.BytesIO(binc[off:off + bv['byteLength']])).convert('RGB')
 a = np.asarray(im).astype(np.float32) / 255.0
 r, g, b = a[..., 0], a[..., 1], a[..., 2]
 mx, mn = a.max(-1), a.min(-1)
@@ -51,9 +60,12 @@ else:
         h = np.where(h < hi + 30, h + 360, h); hi += 360
     in_hue = np.clip(1 - np.maximum(lo - h, h - hi) / 8, 0, 1)
     mask = in_hue * np.clip((sat - min_sat) / 0.2, 0, 1) * np.clip((mx - 0.15) / 0.15, 0, 1)
-mimg = Image.fromarray((mask * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(1))
+mimg = Image.fromarray((mask * 255).astype(np.uint8))
+if white:      # white paint picks up specks of dirt as "not paint": fill them in
+    mimg = mimg.filter(ImageFilter.MedianFilter(7)).filter(ImageFilter.MaxFilter(5))
+mimg = mimg.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(1))
 out_dir = os.path.dirname(src)
-mimg.save(os.path.join(out_dir, 'paint_uv.png'))
+mimg.resize((min(1024, mimg.width), min(1024, mimg.height)), Image.BILINEAR).save(os.path.join(out_dir, 'paint_uv.png'), optimize=True)
 lin = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
 luma = (lin @ np.array([0.2126, 0.7152, 0.0722], np.float32))
 sel = mask > 0.5
