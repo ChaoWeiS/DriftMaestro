@@ -250,7 +250,16 @@ func _compute_walls() -> void:
 			if l < hw + 0.5:
 				l = 0.0                              # the roads touch: no rail
 			elif near_any < l - 0.3 and near_other >= wd:
-				l = 0.0                              # would fold over its own tight corner
+				# inside a tight corner the rail would fold over itself: bring it in closer to
+				# the road (down to just past the kerb) instead of leaving a gap
+				var fit := 0.0
+				var tl := l - 0.5
+				while tl >= hw + 0.6:
+					if _nearest_centre(pts[i] + normals[i] * side * tl, grid, cell) >= tl - 0.3:
+						fit = tl
+						break
+					tl -= 0.5
+				l = fit
 			lim[i] = l
 		# take the smallest over 5 samples so the rail doesn't flicker in and out
 		var out := PackedFloat32Array()
@@ -279,6 +288,19 @@ func _compute_walls() -> void:
 			wall_left = out
 		else:
 			wall_right = out
+
+
+## Distance from p to the nearest centreline sample (via the grid built in _compute_walls).
+func _nearest_centre(p: Vector2, grid: Dictionary, cell: float) -> float:
+	var c := Vector2i(floori(p.x / cell), floori(p.y / cell))
+	var best := INF
+	for dx in range(-1, 2):
+		for dy in range(-1, 2):
+			var key := Vector2i(c.x + dx, c.y + dy)
+			if grid.has(key):
+				for j: int in grid[key]:
+					best = minf(best, p.distance_to(pts[j]))
+	return best
 
 
 ## Guardrail distance at sample i on one side (+1 = left of travel, -1 = right); 0 = none.

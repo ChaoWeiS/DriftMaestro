@@ -129,7 +129,19 @@ const PracticeTrack = (() => {
           let l = wd;
           if (nearOther < wd) l = (wd + nearOther) / 2;
           if (l < hw + 0.5) l = 0;
-          else if (nearAny < l - 0.3 && nearOther >= wd) l = 0;
+          else if (nearAny < l - 0.3 && nearOther >= wd) {
+            // inside a tight corner the rail would fold over itself: bring it in closer (as track.gd)
+            let fit = 0;
+            for (let tl = l - 0.5; tl >= hw + 0.6; tl -= 0.5) {
+              const qx = pts[i][0] + normals[i][0] * side * tl, qy = pts[i][1] + normals[i][1] * side * tl;
+              const qcx = Math.floor(qx / cell), qcy = Math.floor(qy / cell);
+              let best = Infinity;
+              for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++)
+                for (const j of grid.get((qcx + dx) + ',' + (qcy + dy)) || []) best = Math.min(best, Math.hypot(qx - pts[j][0], qy - pts[j][1]));
+              if (best >= tl - 0.3) { fit = tl; break; }
+            }
+            l = fit;
+          }
           lim[i] = l;
         }
         const out = new Float32Array(m);
