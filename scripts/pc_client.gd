@@ -22,6 +22,8 @@ var _room := ""
 var _name := "Driver"
 var _car_type := "street"
 var _body := "gt"
+var _colour := Color(1.0, 0.75, 0.1)
+var _colour_btns: Array[Button] = []
 var _my_id := ""
 var _my_color := Color.WHITE
 var _joined := false
@@ -120,6 +122,7 @@ func _build_ui() -> void:
 	_name = String(cf.get_value("driver", "name", "Driver"))
 	_car_type = String(cf.get_value("driver", "car", "street"))
 	_body = String(cf.get_value("driver", "body", "gt"))
+	_colour = Color.html(String(cf.get_value("driver", "color", "#ffbf1a")))
 
 	_form = CenterContainer.new()           # the join panel, centred on the screen
 	_form.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -149,6 +152,7 @@ func _build_ui() -> void:
 	_name_in.max_length = 14
 	_type_picker(box)
 	_body_picker(box)
+	_colour_picker(box)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	box.add_child(row)
@@ -251,6 +255,38 @@ func _type_picker(box: Control) -> void:
 		_type_cards[id] = btn
 
 
+## The paint: the TV's ten colours as round swatches (it keeps yours unless someone has it already).
+func _colour_picker(box: Control) -> void:
+	var l := Label.new()
+	l.text = "Colour"
+	box.add_child(l)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	box.add_child(row)
+	for c: Color in preload("res://scripts/game.gd").PALETTE:
+		var sw := Button.new()
+		sw.toggle_mode = true
+		sw.custom_minimum_size = Vector2(44, 44)
+		for state in ["normal", "hover", "pressed", "hover_pressed"]:
+			var st := StyleBoxFlat.new()
+			st.bg_color = c
+			st.set_corner_radius_all(22)
+			if state.ends_with("pressed"):
+				st.set_border_width_all(4)
+				st.border_color = Color.WHITE
+			sw.add_theme_stylebox_override(state, st)
+		sw.set_meta("c", c)
+		sw.pressed.connect(func():
+			_colour = c
+			for b in _colour_btns:
+				b.button_pressed = b == sw)
+		row.add_child(sw)
+		_colour_btns.append(sw)
+	for b in _colour_btns:
+		var bc: Color = b.get_meta("c")
+		b.button_pressed = Vector3(bc.r - _colour.r, bc.g - _colour.g, bc.b - _colour.b).length() < 0.02
+
+
 ## Picked = yellow outline (like the phone's garage).
 func _card_style(btn: Button) -> void:
 	for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
@@ -317,6 +353,7 @@ func _join() -> void:
 	cf.set_value("driver", "name", _name)
 	cf.set_value("driver", "car", _car_type)
 	cf.set_value("driver", "body", _body)
+	cf.set_value("driver", "color", "#" + _colour.to_html(false))
 	cf.save(SETTINGS)
 	_status.text = "Connecting…"
 	_ws = WebSocketPeer.new()
@@ -337,7 +374,7 @@ func _process(dt: float) -> void:
 			if not _joined:
 				_joined = true
 				_ws.send_text(JSON.stringify({"t": "join", "room": _room, "name": _name, "car": _car_type,
-					"tune": {"body": _body}}))
+					"tune": {"body": _body, "color": "#" + _colour.to_html(false)}}))
 			while _ws.get_available_packet_count() > 0:
 				_handle(_ws.get_packet().get_string_from_utf8())
 			_send_t += dt
