@@ -178,27 +178,32 @@
   {
    "id": "gt",
    "name": "GT",
-   "blurb": "Low, wide sports coupe."
+   "blurb": "Low, wide sports coupe.",
+   "drive": "rwd"
   },
   {
    "id": "ae86",
    "name": "AE86",
-   "blurb": "Light 80s hatchback coupe. 4.18 m."
+   "blurb": "Light 80s hatchback coupe. 4.18 m.",
+   "drive": "rwd"
   },
   {
    "id": "civic",
    "name": "Civic",
-   "blurb": "Short, boxy 90s hot hatch. 4.07 m."
+   "blurb": "Short, boxy 90s hot hatch. 4.07 m.",
+   "drive": "fwd"
   },
   {
    "id": "nsx",
    "name": "NSX",
-   "blurb": "Mid-engine 90s supercar. 4.41 m."
+   "blurb": "Mid-engine 90s supercar. 4.41 m.",
+   "drive": "rwd"
   },
   {
    "id": "r34",
    "name": "Skyline R34",
-   "blurb": "Big, wide 90s GT with a wing. 4.60 m."
+   "blurb": "Big, wide 90s GT with a wing. 4.60 m.",
+   "drive": "awd"
   }
  ]
 }

@@ -251,8 +251,13 @@ func _update_setup() -> void:
 			card.queue_redraw()
 	_count_label.text = "%d / %d   ·   swipe, scroll or use the arrows" % [_picked + 1, n] if n > 0 else "No tracks"
 	# a point-to-point road is one run: no lap count
-	var one_run := picked != null and picked.open
-	_laps_label.text = "Start to finish" if one_run else "%d laps" % _laps
+	var one_run := picked != null and (picked.open or picked.fixed_laps > 0)
+	if picked != null and picked.open:
+		_laps_label.text = "Start to finish"
+	elif picked != null and picked.fixed_laps > 0:
+		_laps_label.text = "%d lap" % picked.fixed_laps if picked.fixed_laps == 1 else "%d laps" % picked.fixed_laps
+	else:
+		_laps_label.text = "%d laps" % _laps
 	_laps_minus.visible = not one_run
 	_laps_plus.visible = not one_run
 	_controls_row.visible = _setup_for == "single"

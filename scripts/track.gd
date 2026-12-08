@@ -32,6 +32,7 @@ var markers: Array = []
 
 # point-to-point (mountain) roads: start line a little way in, finish line before the end
 var open := false
+var fixed_laps := 0                   # >0: always this many laps (very long loops)
 const OPEN_START := 90.0        # metres from the road's start to the start line (room for the grid)
 const OPEN_END := 3.0           # finish line right at the tip of the road
 var heights := PackedFloat32Array()   # height (m) at each control point; empty = flat
@@ -90,6 +91,7 @@ static func from_dict(data: Dictionary) -> Track:
 		c.append(Vector2(float(p[0]), float(p[1])))
 	t.control = c
 	t.open = bool(data.get("open", false))
+	t.fixed_laps = int(data.get("laps", 0))
 	var zs = data.get("z", [])
 	if typeof(zs) == TYPE_ARRAY and zs.size() == c.size():
 		for z in zs:
@@ -110,6 +112,8 @@ func to_dict() -> Dictionary:
 		d["walls"] = walls
 	if open:
 		d["open"] = true
+	if fixed_laps > 0:
+		d["laps"] = fixed_laps
 	if heights.size() == control.size():
 		d["z"] = Array(heights)
 	if not terrain.is_empty():

@@ -230,6 +230,9 @@ func apply_tune(type_id: String, p_tune: Dictionary) -> void:
 		if p_tune.has(k):
 			tune[k] = clampf(float(p_tune[k]), 0.0, 1.0)
 	var drivetrains: Dictionary = c.get("drivetrains", {})
+	for b in cars_data().get("bodies", []):     # the body's real layout (AE86 RWD, Civic FWD, R34 AWD...)
+		if String(b.get("id", "")) == String(p_tune.get("body", body_id)) and drivetrains.has(String(b.get("drive", ""))):
+			tune["drive"] = String(b.drive)
 	if p_tune.has("drive") and drivetrains.has(String(p_tune.drive)):
 		tune["drive"] = String(p_tune.drive)
 	drive = String(tune.get("drive", "rwd"))

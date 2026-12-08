@@ -211,6 +211,8 @@ func set_track(t: Track) -> void:
 	track = t
 	if t.open:
 		laps = 1          # point to point: one run
+	elif t.fixed_laps > 0:
+		laps = t.fixed_laps
 	ground.walls = active_walls()
 	ground.set_track(t)
 	for c in skid_layer.get_children():
@@ -793,7 +795,9 @@ func _update_tach_and_sound(dt: float) -> void:
 
 ## "3 laps", or "Start to finish" on a point-to-point road.
 func _laps_text() -> String:
-	return "Start to finish" if track and track.open else "%d laps" % laps
+	if track and track.open:
+		return "Start to finish"
+	return "1 lap" if laps == 1 else "%d laps" % laps
 
 
 static func _fmt_time(t: float) -> String:
@@ -932,7 +936,7 @@ func _update_controls() -> void:
 	_track_label.text = track.name if track else "-"
 	_laps_label.text = _laps_text()
 	for b in _laps_buttons:      # a point-to-point road is one run: no lap buttons
-		b.disabled = track != null and track.open
+		b.disabled = track != null and (track.open or track.fixed_laps > 0)
 		b.modulate.a = 0.0 if b.disabled else 1.0
 	_start_button.text = "Stop race" if state == State.COUNTDOWN or state == State.RACE else "Start race"
 	if mode == "single":

@@ -358,6 +358,9 @@ let mySpec = CarModel.resolve(null, 'street', {});
 let garageGo = null, garageFrom = null, garageSkipControls = false;
 const savedTune = id => { try { return JSON.parse(localStorage.getItem('dm_tune_' + id) || 'null'); } catch (e) { return null; } };
 function defaultTune(id) { return Object.assign({ drive: 'rwd' }, CarModel.type(carsData, id).tune || { gearing: 0.5, brakes: 0.5, downforce: 0.4 }); }
+// the drivetrain belongs to the body (the real car's layout); a change is remembered per body
+function bodyDrive() { const b = ((carsData && carsData.bodies) || []).find(x => x.id === bodyId); return b && b.drive; }
+function myDrive() { return localStorage.getItem('dm_drive_' + bodyId) || bodyDrive() || defaultTune(carId).drive; }
 // open the garage from a screen; onGo runs (inside the button tap) when they press the big button
 async function openGarage(fromEl, goLabel, onGo, skipControls) {
   garageGo = onGo; garageFrom = fromEl; garageSkipControls = !!skipControls;
@@ -400,6 +403,7 @@ function drawBodies() {
 function pickCar(id) {
   carId = id; localStorage.setItem('dm_car', id);
   tune = Object.assign(defaultTune(id), savedTune(id) || {});
+  tune.drive = myDrive();
   const box = $('carTypes'); box.innerHTML = '';
   for (const t of (carsData && carsData.types) || []) {
     const b = document.createElement('button');
@@ -418,10 +422,11 @@ for (const el of document.querySelectorAll('#tunePanel input')) el.oninput = () 
 };
 for (const b of document.querySelectorAll('#driveBtns button')) b.onclick = () => {
   tune.drive = b.dataset.drive;
-  localStorage.setItem('dm_tune_' + carId, JSON.stringify(tune));
+  if (tune.drive === bodyDrive()) localStorage.removeItem('dm_drive_' + bodyId);
+  else localStorage.setItem('dm_drive_' + bodyId, tune.drive);
   tuneChanged();
 };
-$('tReset').onclick = () => { localStorage.removeItem('dm_tune_' + carId); pickCar(carId); };
+$('tReset').onclick = () => { localStorage.removeItem('dm_tune_' + carId); localStorage.removeItem('dm_drive_' + bodyId); pickCar(carId); };
 function tuneChanged() {
   mySpec = CarModel.resolve(carsData, carId, tune);
   const pct = x => Math.round(x * 100);
@@ -431,7 +436,7 @@ function tuneChanged() {
   const dts = (carsData && carsData.common && carsData.common.drivetrains) || {};
   for (const b of document.querySelectorAll('#driveBtns button')) b.classList.toggle('on', b.dataset.drive === mySpec.drive);
   $('driveBlurb').textContent = (dts[mySpec.drive] || {}).blurb || '';
-  $('tvDrive').textContent = mySpec.drive === CarModel.type(carsData, carId).tune.drive ? 'standard for this car' : '';
+  $('tvDrive').textContent = mySpec.drive === (bodyDrive() || CarModel.type(carsData, carId).tune.drive) ? 'standard for this car' : 'changed from ' + (bodyDrive() || '').toUpperCase();
   const perf = CarModel.performance(mySpec);
   $('perf').innerHTML = `<div><b>${perf.t100 ? perf.t100.toFixed(1) + ' s' : '–'}</b>0–100 km/h</div>` +
     `<div><b>${Math.round(perf.top)} km/h</b>top speed</div><div><b>${mySpec.redline}</b>redline rpm</div>`;
@@ -978,8 +983,9 @@ function drawTrackList() {
     b.onclick = () => { practicePick = i; drawTrackList(); };
     box.appendChild(b);
   });
-  const pick = practiceTracks[practicePick], oneRun = pick && pick.open;
-  $('lapsText').textContent = oneRun ? 'One run, start to finish' : practiceLaps + (practiceLaps === 1 ? ' lap' : ' laps');
+  const pick = practiceTracks[practicePick], fixed = pick && pick.laps > 0, oneRun = pick && (pick.open || fixed);
+  const nl = fixed ? pick.laps : practiceLaps;
+  $('lapsText').textContent = pick && pick.open ? 'One run, start to finish' : nl + (nl === 1 ? ' lap' : ' laps');
   $('lapsMinus').style.visibility = $('lapsPlus').style.visibility = oneRun ? 'hidden' : '';
 }
 $('lapsMinus').onclick = () => { practiceLaps = Math.max(1, practiceLaps - 1); drawTrackList(); };

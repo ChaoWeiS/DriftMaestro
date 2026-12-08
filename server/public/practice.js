@@ -218,7 +218,7 @@ const CarModel = {
 class PracticeRace {
   constructor(trackData, laps, spec) {
     this.track = PracticeTrack.build(trackData);
-    this.laps = this.track.open ? 1 : laps;           // point to point: one run
+    this.laps = this.track.open ? 1 : (trackData.laps > 0 ? trackData.laps : laps);   // point to point / very long: fixed
     this.spec = spec || CarModel.resolve(null, 'street', {});
     this.car = this.newCar();
     this.reset();
