@@ -33,6 +33,12 @@ var _laps := 3
 var _walls := true
 var _ctl := ""                 # "" keyboard/gamepad, "wheel", "tilt"
 var _controls_row: HBoxContainer
+var _car_row: HBoxContainer          # single player with keyboard / gamepad: pick the car (pictures)
+var solo_type := "street"            # read by game.gd when the race starts
+var solo_body := "gt"
+var _type_buttons := {}
+var _body_buttons := {}
+const SOLO_CAR := "user://solo_car.cfg"
 var _keys_button: Button
 var _wheel_button: Button
 var _tilt_button: Button
@@ -157,6 +163,8 @@ func _ready() -> void:
 		_ctl = "tilt"
 		_update_setup())
 
+	_build_car_row()
+
 	var go_row := HBoxContainer.new()
 	go_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	go_row.add_theme_constant_override("separation", 16)
@@ -263,6 +271,11 @@ func _update_setup() -> void:
 	_laps_minus.visible = not one_run
 	_laps_plus.visible = not one_run
 	_controls_row.visible = _setup_for == "single"
+	_car_row.visible = _setup_for == "single" and _ctl == ""     # with a phone, its garage picks
+	for id: String in _type_buttons:
+		(_type_buttons[id] as Button).button_pressed = id == solo_type
+	for id: String in _body_buttons:
+		(_body_buttons[id] as Button).button_pressed = id == solo_body
 	var ctl_buttons := {"": _keys_button, "wheel": _wheel_button, "tilt": _tilt_button}
 	for k: String in ctl_buttons:
 		var b: Button = ctl_buttons[k]
@@ -279,6 +292,82 @@ func _update_setup() -> void:
 		elif not rec.is_empty():
 			_records_label.text = "Your records: best lap %s  ·  best %d-lap race %s" % [
 				Records.fmt(rec.get("lap", 0.0)), _laps, Records.fmt(rec.get("race_%d" % _laps, 0.0))]
+
+
+## The car for single player with keyboard / gamepad: handling buttons and the cars as pictures.
+func _build_car_row() -> void:
+	var cf := ConfigFile.new()
+	cf.load(SOLO_CAR)
+	solo_type = String(cf.get_value("car", "type", "street"))
+	solo_body = String(cf.get_value("car", "body", "gt"))
+	var data := DriftCar.cars_data()
+	_car_row = HBoxContainer.new()
+	_car_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_car_row.add_theme_constant_override("separation", 10)
+	_setup.add_child(_car_row)
+	var types := VBoxContainer.new()
+	types.add_theme_constant_override("separation", 4)
+	_car_row.add_child(types)
+	var tg := ButtonGroup.new()
+	for t in data.get("types", []):
+		var id := String(t.id)
+		var b := Button.new()
+		b.toggle_mode = true
+		b.button_group = tg
+		b.text = String(t.get("name", id))
+		b.tooltip_text = String(t.get("blurb", ""))
+		b.custom_minimum_size = Vector2(130, 30)
+		b.add_theme_font_size_override("font_size", 18)
+		_car_style(b)
+		b.pressed.connect(func(): _pick_car(id, solo_body))
+		types.add_child(b)
+		_type_buttons[id] = b
+	var bg := ButtonGroup.new()
+	for body in data.get("bodies", []):
+		var id := String(body.id)
+		var b := Button.new()
+		b.toggle_mode = true
+		b.button_group = bg
+		b.custom_minimum_size = Vector2(132, 100)
+		var art := "res://assets/sprites/cars/%s/body.png" % id
+		if ResourceLoader.exists(art):
+			b.icon = load(art)
+		b.expand_icon = true
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		b.text = String(body.get("name", id))
+		b.tooltip_text = String(body.get("blurb", ""))
+		b.add_theme_font_size_override("font_size", 17)
+		_car_style(b)
+		b.pressed.connect(func(): _pick_car(solo_type, id))
+		_car_row.add_child(b)
+		_body_buttons[id] = b
+	if not _body_buttons.has(solo_body) and not _body_buttons.is_empty():
+		solo_body = _body_buttons.keys()[0]
+
+
+func _pick_car(type_id: String, body_id: String) -> void:
+	solo_type = type_id
+	solo_body = body_id
+	var cf := ConfigFile.new()
+	cf.set_value("car", "type", solo_type)
+	cf.set_value("car", "body", solo_body)
+	cf.save(SOLO_CAR)
+	_update_setup()
+
+
+## Picked = yellow outline.
+func _car_style(btn: Button) -> void:
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.14, 0.15, 0.18) if state == "normal" else Color(0.19, 0.2, 0.24)
+		st.set_corner_radius_all(10)
+		st.set_content_margin_all(5)
+		if state.ends_with("pressed"):
+			st.bg_color = Color(0.2, 0.18, 0.1)
+			st.set_border_width_all(3)
+			st.border_color = Color(1.0, 0.75, 0.1)
+		btn.add_theme_stylebox_override(state, st)
 
 
 func _on_go() -> void:
