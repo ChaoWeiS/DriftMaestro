@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Build one checkout of the game (used by CI for both main and the 3d branch).
+#   tools/ci_build.sh <checkout dir> <web out dir> [windows .exe path] [version prefix]
+# Smoke-tests every start mode first and fails on any script error.
+set -e
+SRC=$(cd "$1" && pwd); WEB=$(mkdir -p "$2" && cd "$2" && pwd); WIN=${3:-}; PREFIX=${4:-}
+GODOT=${GODOT:-~/godot/godot}
+cd "$SRC"
+BUILD_NO=${PREFIX}v$(git rev-list --count HEAD)
+sed -i "s/const BUILD := \"dev\"/const BUILD := \"$BUILD_NO\"/" scripts/net_host.gd
+grep -n "const BUILD" scripts/net_host.gd
+$GODOT --headless --import || true
+# smoke test: run the game for a few seconds (menu, then straight into each mode)
+LOG=$(mktemp)
+for MODE in "" setup single single-phone multi editor mountain bodies; do
+  echo "--- smoke: ${MODE:-menu}" | tee -a "$LOG"
+  ARGS=""; [ -n "$MODE" ] && ARGS="-- --autostart=$MODE"
+  timeout 60 $GODOT --headless --quit-after 420 $ARGS 2>&1 | tee -a "$LOG" || true
+done
+if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|triangulation failed" "$LOG"; then
+  echo "::error::Script errors while running the game (see above)"; exit 1
+fi
+$GODOT --headless --export-release "Web" "$WEB/index.html"
+# Browsers cache GitHub Pages files for ~10 min: version the game data so a refresh gets the new one
+sed -i "s/\"executable\":\"index\",/\"executable\":\"index\",\"mainPack\":\"index.pck?v=$BUILD_NO\",/" "$WEB/index.html"
+grep -o '"mainPack":"[^"]*"' "$WEB/index.html"
+if [ -n "$WIN" ]; then
+  mkdir -p "$(dirname "$WIN")"
+  $GODOT --headless --export-release "Windows" "$WIN"
+fi
+git checkout -- scripts/net_host.gd

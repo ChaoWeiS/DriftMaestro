@@ -1,11 +1,13 @@
-# Builds the TV game with Godot on every push to main:
-#   * Web version  -> GitHub Pages: https://chaoweis.github.io/DriftMaestro/
+# Builds the TV game with Godot on every push to main or 3d (both are built each time,
+# because GitHub Pages publishes the whole site at once):
+#   * main         -> https://chaoweis.github.io/DriftMaestro/      (the live game)
+#   * 3d branch    -> https://chaoweis.github.io/DriftMaestro/3d/   (3D experiment, preview)
 #   * Windows .exe -> downloadable from the run's "Artifacts"
 name: Build game
 
 on:
   push:
-    branches: [main]
+    branches: [main, 3d]
   workflow_dispatch:
 
 permissions:
@@ -50,41 +52,34 @@ jobs:
           unzip -q /tmp/templates.tpz -d /tmp/tpl
           mv /tmp/tpl/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
 
-      - name: Export
+      - name: Build main (the live game) and the 3d branch (preview at /3d/)
         run: |
           set -e
-          GODOT=~/godot/godot
-          mkdir -p build/web build/windows && touch build/.gdignore
-          BUILD_NO=v$(git rev-list --count HEAD)
-          sed -i "s/const BUILD := \"dev\"/const BUILD := \"$BUILD_NO\"/" scripts/net_host.gd
-          grep -n "const BUILD" scripts/net_host.gd
-          $GODOT --headless --import || true
-          # smoke test: run the game for a few seconds (menu, then straight into each
-          # mode); fail on any script error
-          : > /tmp/smoke.log
-          for MODE in "" setup single single-phone multi editor mountain bodies; do
-            echo "--- smoke: ${MODE:-menu}" | tee -a /tmp/smoke.log
-            ARGS=""; [ -n "$MODE" ] && ARGS="-- --autostart=$MODE"
-            timeout 60 $GODOT --headless --quit-after 420 $ARGS 2>&1 | tee -a /tmp/smoke.log || true
-          done
-          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|triangulation failed" /tmp/smoke.log; then
-            echo "::error::Script errors while running the game (see above)"; exit 1
+          git fetch -q origin '+refs/heads/*:refs/remotes/origin/*'
+          mkdir -p site build/windows && touch site/.gdignore build/.gdignore
+          # main -> site/ ; a broken main stops the deploy (the live site stays as it was)
+          git worktree add -q /tmp/w_main origin/main
+          WIN=""; [ "$GITHUB_REF_NAME" = main ] && WIN=$PWD/build/windows/DriftMaestro.exe
+          tools/ci_build.sh /tmp/w_main site "$WIN"
+          # 3d -> site/3d/ ; if it fails on a push to 3d, stop; on a push to main, just leave it out
+          if git rev-parse -q --verify origin/3d >/dev/null; then
+            git worktree add -q /tmp/w_3d origin/3d
+            WIN=""; [ "$GITHUB_REF_NAME" = 3d ] && WIN=$PWD/build/windows/DriftMaestro.exe
+            if ! tools/ci_build.sh /tmp/w_3d site/3d "$WIN" 3d-; then
+              [ "$GITHUB_REF_NAME" = 3d ] && exit 1
+              echo "::warning::3d branch failed to build: /3d/ left out of this deploy"; rm -rf site/3d
+            fi
           fi
-          $GODOT --headless --export-release "Web" build/web/index.html
-          # Browsers cache GitHub Pages files for ~10 min: version the game data so a refresh gets the new one
-          sed -i "s/\"executable\":\"index\",/\"executable\":\"index\",\"mainPack\":\"index.pck?v=$BUILD_NO\",/" build/web/index.html
-          grep -o '"mainPack":"[^"]*"' build/web/index.html
-          $GODOT --headless --export-release "Windows" build/windows/DriftMaestro.exe
-          ls -la build/*
+          rm -f site/.gdignore; ls -la site site/3d 2>/dev/null || true
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DriftMaestro-Windows
+          name: DriftMaestro-Windows-${{ github.ref_name }}
           path: build/windows/DriftMaestro.exe
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: build/web
+          path: site
 
   deploy:
     needs: build
@@ -100,6 +95,7 @@ jobs:
       # Set up once: Render → driftmaestro-relay → Settings → Deploy Hook → copy the URL →
       # GitHub repo → Settings → Secrets and variables → Actions → new secret RENDER_DEPLOY_HOOK.
       - name: Deploy the server on Render
+        if: github.ref_name == 'main'     # the relay server only ever comes from main
         env:
           HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
         run: |
