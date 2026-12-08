@@ -57,6 +57,12 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--join="):
 			_join.call_deferred()                       # testing: join straight away
+		if arg == "--test-pad-start":                   # testing: press the gamepad's Start button once joined
+			get_tree().create_timer(4.0).timeout.connect(func():
+				var ev := InputEventJoypadButton.new()
+				ev.button_index = JOY_BUTTON_START
+				ev.pressed = true
+				Input.parse_input_event(ev))
 		if arg.begins_with("--shot="):                  # testing: save a screenshot after a few seconds
 			var file := arg.substr(7)
 			var after := float(OS.get_environment("DM_SHOT_AFTER")) if OS.has_environment("DM_SHOT_AFTER") else 6.0
@@ -127,7 +133,7 @@ func _build_ui() -> void:
 	title.add_theme_font_size_override("font_size", 40)
 	box.add_child(title)
 	var sub := Label.new()
-	sub.text = "Join a race running on a TV: enter the room code shown on the TV.\nYou drive with WASD / arrow keys + Space, or a gamepad, and see it in 3D here."
+	sub.text = "Join a race running on a TV: enter the room code shown on the TV.\nDrive with WASD / arrow keys + Space, or a gamepad (stick, triggers, A/B handbrake), and see it in 3D here. Gamepad Start joins."
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD
 	sub.custom_minimum_size = Vector2(580, 0)
 	box.add_child(sub)
@@ -183,7 +189,7 @@ func _build_ui() -> void:
 	help.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	help.position = Vector2(24, -50)
 	help.offset_top = -50
-	help.text = "C: camera   Esc: leave"
+	help.text = "Camera: C / Y     Start race: Enter / Start     Leave: Esc / Back"
 	help.modulate = Color(1, 1, 1, 0.6)
 	_hud.add_child(help)
 
@@ -420,13 +426,41 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if not k.pressed or k.echo:
 		return
-	if k.physical_keycode == KEY_C and _my_id != "":
+	match k.physical_keycode:
+		KEY_C: _cycle_camera()
+		KEY_ENTER, KEY_KP_ENTER: _start_race()
+		KEY_ESCAPE: _leave()
+
+
+## Gamepad buttons: Start = join / start the race, Y = camera, Back (View / Share) = leave.
+func _input(event: InputEvent) -> void:
+	var b := event as InputEventJoypadButton
+	if b == null or not b.pressed:
+		return
+	match b.button_index:
+		JOY_BUTTON_START:
+			if _form.visible:
+				_join()
+			else:
+				_start_race()
+		JOY_BUTTON_Y: _cycle_camera()
+		JOY_BUTTON_BACK: _leave()
+
+
+func _cycle_camera() -> void:
+	if _my_id != "":
 		_view.cam_mode = (_view.cam_mode + 1) % 3
-	elif (k.physical_keycode == KEY_ENTER or k.physical_keycode == KEY_KP_ENTER) and _my_id != "" and _ws:
+
+
+func _start_race() -> void:
+	if _my_id != "" and _ws:
 		var st := int(_fb.get("st", 0))
 		if st == 0 or st == 3:
 			_ws.send_text('{"t":"start"}')          # same as a phone's Start race button
-	elif k.physical_keycode == KEY_ESCAPE and _my_id != "":
+
+
+func _leave() -> void:
+	if _my_id != "" and _ws:
 		_ws.close()
 
 
@@ -452,7 +486,7 @@ func _update_hud(dt: float) -> void:
 	var lap := "%d / %d" % [int(_fb.get("lap", 1)), int(_fb.get("laps", 1))]
 	match st:
 		0:
-			_info.text = "Free driving   (%d driver%s)    Enter: start the race" % [n, "" if n == 1 else "s"]
+			_info.text = "Free driving   (%d driver%s)    Enter / Start: start the race" % [n, "" if n == 1 else "s"]
 			_center.text = ""
 		1:
 			_info.text = ""
@@ -465,4 +499,4 @@ func _update_hud(dt: float) -> void:
 			var fin := int(_fb.get("fin", 0))
 			_info.text = ""
 			_center.text = ("Finished P%d" % fin) if fin > 0 else "Race over"
-			_info.text = "Enter: race again"
+			_info.text = "Enter / Start: race again"
