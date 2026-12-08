@@ -10,11 +10,11 @@
   ],
   "wheel_radius": 0.33,
   "final_drive": [
-   7.2,
-   4.0
+   4.6,
+   3.4
   ],
-  "power": 0.75,
-  "air_drag": 0.0014,
+  "power": 0.9,
+  "air_drag": 0.00025,
   "traction": 13.5,
   "shift_time": 0.12,
   "_sound_top": "engine sound: each car's idle..redline is played as the recording's idle..sound_top rpm",

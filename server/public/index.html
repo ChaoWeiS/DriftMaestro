@@ -451,11 +451,11 @@ function drawDyno(perf) {
   if (!W) return;
   c.width = W * dpr; c.height = H * dpr;
   const g = c.getContext('2d'); g.scale(dpr, dpr);
-  const L = 26, B = 18, vMax = 200 / 3.6, aMax = 14;
+  const L = 26, B = 18, vMax = 300 / 3.6, aMax = 14;
   const X = v => L + v / vMax * (W - L - 6), Y = a => H - B - a / aMax * (H - B - 6);
   g.clearRect(0, 0, W, H);
   g.strokeStyle = '#1f2430'; g.lineWidth = 1; g.fillStyle = '#5d6475'; g.font = '10px system-ui';
-  for (const k of [0, 50, 100, 150, 200]) {
+  for (const k of [0, 100, 200, 300]) {
     const x = X(k / 3.6); g.beginPath(); g.moveTo(x, 6); g.lineTo(x, H - B); g.stroke();
     g.textAlign = 'center'; g.fillText(k, x, H - 5);
   }
