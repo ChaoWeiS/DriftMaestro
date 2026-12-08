@@ -576,6 +576,8 @@ func _process(dt: float) -> void:
 	# single player in 3D drives from behind the car (multiplayer keeps the TV's overhead view)
 	editing_now = $Editor.editing
 	view3d.chase = players[solo_id].car if mode == "single" and players.has(solo_id) else null
+	if OS.has_environment("DM_CHASE") and not players.is_empty():   # testing: ride in the first car
+		view3d.chase = players[players.keys()[int(OS.get_environment("DM_CHASE"))]].car
 	# Simulate every rendered frame (split into small steps) rather than at a
 	# fixed physics rate: no stepping/judder on 120-144 Hz screens.
 	dt = minf(dt, 0.1)

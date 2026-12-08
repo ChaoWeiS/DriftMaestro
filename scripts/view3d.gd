@@ -26,6 +26,7 @@ var _walls_built := -1.0
 var chase: DriftCar = null          ## PC driver: follow this car from behind instead of the 2D framing
 var cam_mode := 0                   ## with chase: see CHASE_VIEWS
 var _chase_dir := Vector2.RIGHT
+var _cockpit: Cockpit
 var _cars := {}                     # DriftCar -> {root, body, wheels, base, spin, hint, body_id, label}
 static var _model_cache := {}
 
@@ -66,6 +67,8 @@ func _ready() -> void:
 	var to_sun := Vector3(s.x, s.z, s.y).normalized()
 	sun.look_at_from_position(to_sun, Vector3.ZERO, Vector3.UP)
 
+	_cockpit = Cockpit.new()
+	add_child(_cockpit)
 	camera = Camera3D.new()
 	camera.fov = FOV
 	camera.far = 4000.0
@@ -78,6 +81,8 @@ func _process(_dt: float) -> void:
 	var active: bool = game.track != null and ((chase != null and (cam2d == null or not game.get("editing_now"))) or (cam2d != null and cam2d.is_current()))
 	visible = active
 	camera.current = active
+	if not active and _cockpit:
+		_cockpit.hide_all()
 	_show_2d(not active)
 	if not active:
 		return
@@ -103,6 +108,8 @@ func _show_2d(on: bool) -> void:
 
 func _follow_camera() -> void:
 	camera.fov = FOV
+	if _cockpit:
+		_cockpit.hide_all()
 	var vp := get_viewport().get_visible_rect().size
 	var z := maxf(cam2d.zoom.x, 0.0001)
 	var target2 := cam2d.get_screen_center_position() / M
@@ -147,12 +154,14 @@ func _follow_chase(dt: float) -> void:
 	camera.far = 3000.0
 	sun.directional_shadow_max_distance = 120.0
 	if String(v[0]) == "cockpit":
+		_cockpit.show_for(root)
 		# the driver's head: left seat, just behind the middle, turning and tilting with the car
 		var eye := root.global_transform * Vector3(0.36, 1.42, 0.3)
 		camera.global_transform = Transform3D(root.global_transform.basis * Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, deg_to_rad(-5.0)), eye)
 		camera.near = 0.03
 		_chase_dir = car.forward()
 		return
+	_cockpit.hide_all()
 	camera.near = 0.1
 	var dir := car.forward()
 	if bool(v[5]) and car.velocity.length() > 4.0:
