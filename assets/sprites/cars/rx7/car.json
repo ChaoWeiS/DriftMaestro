@@ -1,0 +1,32 @@
+{
+  "pixels_per_metre": 128,
+  "body_px": [
+    588,
+    281
+  ],
+  "wheel_px": [
+    110,
+    65
+  ],
+  "wheel_offsets_m": {
+    "Wheel_FL": [
+      1.3215,
+      -0.7028
+    ],
+    "Wheel_FR": [
+      1.3215,
+      0.7028
+    ],
+    "Wheel_RL": [
+      -1.1202,
+      -0.7026
+    ],
+    "Wheel_RR": [
+      -1.1202,
+      0.7026
+    ]
+  },
+  "normal_map": "x forward (image right), y = car left (image up), z up; colour = n*0.5+0.5",
+  "paint_luma": 0.394,
+  "paint_coverage": 0.686
+}

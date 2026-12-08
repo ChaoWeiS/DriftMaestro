@@ -206,6 +206,18 @@
    "name": "Skyline R34",
    "blurb": "Big, wide 90s GT with a wing. 4.60 m.",
    "drive": "awd"
+  },
+  {
+   "id": "gtr",
+   "name": "GT-R Nismo",
+   "blurb": "Modern AWD supercar, wide and planted. 4.71 m.",
+   "drive": "awd"
+  },
+  {
+   "id": "rx7",
+   "name": "RX-7",
+   "blurb": "Light 90s rotary coupe, nimble. 4.29 m.",
+   "drive": "rwd"
   }
  ]
 }
