@@ -107,6 +107,7 @@ func _follow_camera() -> void:
 	camera.position = target + Vector3(0.0, sin(pitch), cos(pitch)) * d
 	camera.rotation = Vector3(-pitch, 0.0, 0.0)
 	camera.far = maxf(600.0, d * 4.0)
+	camera.near = clampf(d * 0.2, 0.1, 400.0)
 	sun.directional_shadow_max_distance = clampf(d * 2.0, 80.0, 600.0)
 
 
@@ -314,12 +315,14 @@ func _build_track(t: Track) -> void:
 		return
 	var segs := n - 1 if t.open else n
 	var hw := t.width * 0.5
-	var lift := 0.03
+	var lift := 0.12                       # road above the ground; lines and kerbs above the road
 
 	var road := SurfaceTool.new()
 	road.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var paint := SurfaceTool.new()       # kerbs, edge lines, start line: vertex coloured
 	paint.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sides := SurfaceTool.new()       # the road's and kerbs' sides, down into the ground
+	sides.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	for i in segs:
 		var j := (i + 1) % n
@@ -330,14 +333,18 @@ func _build_track(t: Track) -> void:
 		_quad(road, a0, b0, b1, a1, Color.WHITE, [Vector2(0, u0), Vector2(0, u1), Vector2(1, u1), Vector2(1, u0)])
 		# white edge lines
 		for s: float in [1.0, -1.0]:
-			_quad(paint, _v(t, i, s * (hw - 0.05), lift + 0.01), _v(t, j, s * (hw - 0.05), lift + 0.01),
-				_v(t, j, s * (hw - 0.3), lift + 0.01), _v(t, i, s * (hw - 0.3), lift + 0.01), Color(0.92, 0.92, 0.92))
+			_quad(paint, _v(t, i, s * (hw - 0.05), lift + 0.03), _v(t, j, s * (hw - 0.05), lift + 0.03),
+				_v(t, j, s * (hw - 0.3), lift + 0.03), _v(t, i, s * (hw - 0.3), lift + 0.03), Color(0.92, 0.92, 0.92))
+			# the road's side, down into the ground (no floating slab when seen at an angle)
+			_quad(sides, _v(t, i, s * hw, lift), _v(t, j, s * hw, lift), _v(t, j, s * hw, -1.5), _v(t, i, s * hw, -1.5), Color(0.25, 0.26, 0.28))
 		# kerbs on tight corners
 		if absf(t.curvature[i]) >= 1.0 / 70.0:
 			var col := Color(0.8, 0.12, 0.12) if (i / 2) % 2 == 0 else Color(0.95, 0.95, 0.95)
 			for s: float in [1.0, -1.0]:
-				_quad(paint, _v(t, i, s * (hw + 1.1), lift + 0.04), _v(t, j, s * (hw + 1.1), lift + 0.04),
-					_v(t, j, s * (hw - 0.2), lift + 0.02), _v(t, i, s * (hw - 0.2), lift + 0.02), col)
+				_quad(paint, _v(t, i, s * (hw + 1.1), lift + 0.06), _v(t, j, s * (hw + 1.1), lift + 0.06),
+					_v(t, j, s * (hw - 0.2), lift + 0.05), _v(t, i, s * (hw - 0.2), lift + 0.05), col)
+				_quad(sides, _v(t, i, s * (hw + 1.1), lift + 0.06), _v(t, j, s * (hw + 1.1), lift + 0.06),
+					_v(t, j, s * (hw + 1.1), -1.5), _v(t, i, s * (hw + 1.1), -1.5), col.darkened(0.25))
 
 	# start (and finish) lines: chequered
 	var lines := [t.start_dist()]
@@ -349,7 +356,7 @@ func _build_track(t: Track) -> void:
 		var side := Vector2(dir.y, -dir.x)
 		var squares := maxi(4, int(t.width))
 		var sq := t.width / squares
-		var y := _height_at(pose.origin, -1) + lift + 0.02
+		var y := _height_at(pose.origin, -1) + lift + 0.04
 		for row in 2:
 			for k in squares:
 				var col := Color.WHITE if (k + row) % 2 == 0 else Color(0.07, 0.07, 0.07)
@@ -366,26 +373,37 @@ func _build_track(t: Track) -> void:
 	vc.vertex_color_use_as_albedo = true
 	vc.roughness = 0.8
 	_add_mesh(paint, vc, false)
+	var sm := StandardMaterial3D.new()
+	sm.vertex_color_use_as_albedo = true
+	sm.roughness = 0.9
+	sm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_add_mesh(sides, sm, false)
 
-	# walls: concrete barriers along each run of samples that has one
+	# walls: concrete barriers, from below the ground up to 0.9 m above the road. Short gaps (the
+	# tip of a hairpin, a spot where two roads nearly touch) are bridged with a straight piece.
 	if game.call("active_walls") > 0.0:
 		var wall := SurfaceTool.new()
 		wall.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for ws: float in [1.0, -1.0]:
+			var line := _wall_line(t, ws)
 			for i in segs:
 				var j := (i + 1) % n
-				var li := t.wall_limit(i, int(ws)); var lj := t.wall_limit(j, int(ws))
-				if li <= 0.0 or lj <= 0.0:
+				if line[i] == null or line[j] == null:
 					continue
-				var h := 0.85
-				var thick := 0.45
-				var ai := _v(t, i, ws * li, 0.0); var aj := _v(t, j, ws * lj, 0.0)
-				var oi := _v(t, i, ws * (li + thick), 0.0); var oj := _v(t, j, ws * (lj + thick), 0.0)
-				var up := Vector3(0, h, 0)
+				var pi: Vector3 = line[i]; var pj: Vector3 = line[j]
+				if pi.distance_to(pj) < 0.01:
+					continue
+				var dir := (pj - pi); dir.y = 0.0
+				var out := Vector3(dir.z, 0, -dir.x).normalized()        # sideways, along the ground
+				if out.dot(Vector3(pi.x - t.pts[i].x, 0, pi.z - t.pts[i].y)) < 0.0:
+					out = -out                                           # away from the road
+				var thick := out * 0.45
+				var up := Vector3(0, 0.9 + lift, 0)
+				var down := Vector3(0, -1.6, 0)
 				var c := Color(0.72, 0.73, 0.75)
-				_quad(wall, ai, aj, aj + up, ai + up, c)            # road-facing side
-				_quad(wall, ai + up, aj + up, oj + up, oi + up, c.lightened(0.1))   # top
-				_quad(wall, oi + up, oj + up, oj, oi, c.darkened(0.15))
+				_quad(wall, pi + down, pj + down, pj + up, pi + up, c)                       # road-facing side
+				_quad(wall, pi + up, pj + up, pj + thick + up, pi + thick + up, c.lightened(0.1))   # top
+				_quad(wall, pi + thick + up, pj + thick + up, pj + thick + down, pi + thick + down, c.darkened(0.15))
 		var wm := StandardMaterial3D.new()
 		wm.vertex_color_use_as_albedo = true
 		wm.roughness = 0.85
@@ -393,6 +411,43 @@ func _build_track(t: Track) -> void:
 		_add_mesh(wall, wm, true)
 
 	_build_ground(t)
+
+
+## Where the wall runs on one side: a point per sample (null = no wall), with short gaps filled
+## by a straight line between the rail ends either side.
+func _wall_line(t: Track, ws: float) -> Array:
+	var n := t.sample_count()
+	var line := []
+	line.resize(n)
+	for i in n:
+		var l := t.wall_limit(i, int(ws))
+		line[i] = _v(t, i, ws * l, 0.0) if l > 0.0 else null
+	const MAX_GAP := 16           # samples (~30 m)
+	var i := 0
+	var guard := 0
+	while i < n and guard < n * 2:
+		guard += 1
+		if line[i] != null:
+			i += 1
+			continue
+		var g0 := i
+		while i < n and line[i] == null:
+			i += 1
+		var a := g0 - 1
+		var b := i
+		if t.open and (a < 0 or b >= n):
+			continue
+		if not t.open:
+			a = posmod(a, n); b = b % n
+		var gap := i - g0
+		if gap > MAX_GAP or line[a] == null or line[b] == null:
+			continue
+		var pa: Vector3 = line[a]; var pb: Vector3 = line[b]
+		if pa.distance_to(pb) > 30.0:
+			continue
+		for k in gap:
+			line[(g0 + k) % n] = pa.lerp(pb, float(k + 1) / float(gap + 1))
+	return line
 
 
 func _build_ground(t: Track) -> void:
@@ -411,17 +466,7 @@ func _build_ground(t: Track) -> void:
 	if t.alt.is_empty():
 		low = 0.0
 	if not t.terrain.is_empty():
-		var T := t.terrain
-		var w := int(T.w); var h := int(T.h); var cell := float(T.cell)
-		var zs: Array = T.z
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for gy in h - 1:
-			for gx in w - 1:
-				var p := func(ix: int, iy: int) -> Vector3:
-					return Vector3(float(T.x0) + ix * cell, float(zs[iy * w + ix]) - 0.6, float(T.y0) + iy * cell)
-				_quad(st, p.call(gx, gy), p.call(gx + 1, gy), p.call(gx + 1, gy + 1), p.call(gx, gy + 1), Color.WHITE)
-		_add_mesh(st, grass, false, true)
+		_build_terrain(t, grass)
 		low -= 40.0
 	# a wide flat field under everything (the whole ground on a flat track)
 	var plane := MeshInstance3D.new()
@@ -432,6 +477,122 @@ func _build_ground(t: Track) -> void:
 	plane.material_override = grass
 	plane.position = Vector3(b.get_center().x, low - 0.02, b.get_center().y)
 	_world.add_child(plane)
+
+
+## Hills that fit the road: the track's coarse height grid, made finer (about 7 m) near the road,
+## where the ground sits just under the asphalt and blends out into the hills over ~45 m. Cells
+## far from any road stay coarse.
+func _build_terrain(t: Track, mat: Material) -> void:
+	var T := t.terrain
+	var w := int(T.w); var h := int(T.h); var cell := float(T.cell)
+	var x0 := float(T.x0); var y0 := float(T.y0)
+	var zs: Array = T.z
+	var k := maxi(1, int(round(cell / 7.0)))       # fine squares per coarse square, each way
+	var fc := cell / k
+	var fw := (w - 1) * k + 1
+	var fh := (h - 1) * k + 1
+	const REACH := 45.0
+	var hw := t.width * 0.5
+	# distance to the nearest road (and that road's height) at every fine grid point near a road
+	var dist := PackedFloat32Array(); dist.resize(fw * fh); dist.fill(1e9)
+	var ralt := PackedFloat32Array(); ralt.resize(fw * fh)
+	var near := PackedByteArray(); near.resize((w - 1) * (h - 1))
+	var rc := int(ceil(REACH / fc)) + 1
+	for i in range(0, t.sample_count(), 2):
+		var p := t.pts[i]
+		var cx := int(round((p.x - x0) / fc)); var cy := int(round((p.y - y0) / fc))
+		for iy in range(maxi(0, cy - rc), mini(fh, cy + rc + 1)):
+			for ix in range(maxi(0, cx - rc), mini(fw, cx + rc + 1)):
+				var d := Vector2(x0 + ix * fc - p.x, y0 + iy * fc - p.y).length()
+				var idx := iy * fw + ix
+				if d < dist[idx]:
+					dist[idx] = d
+					ralt[idx] = t.alt[i]
+				if d < REACH:
+					for qy in [mini(iy / k, h - 2), maxi(0, (iy - 1) / k)]:
+						for qx in [mini(ix / k, w - 2), maxi(0, (ix - 1) / k)]:
+							near[qy * (w - 1) + qx] = 1
+	# height at a fine grid point: the hills, pulled down/up to just under the nearest road
+	var hgt := PackedFloat32Array(); hgt.resize(fw * fh)
+	for iy in fh:
+		for ix in fw:
+			var gx := float(ix) / k; var gy := float(iy) / k
+			var ax := mini(int(gx), w - 2); var ay := mini(int(gy), h - 2)
+			var fx := gx - ax; var fy := gy - ay
+			var z00 := float(zs[ay * w + ax]); var z10 := float(zs[ay * w + ax + 1])
+			var z01 := float(zs[(ay + 1) * w + ax]); var z11 := float(zs[(ay + 1) * w + ax + 1])
+			var base := lerpf(lerpf(z00, z10, fx), lerpf(z01, z11, fx), fy)
+			var idx := iy * fw + ix
+			var d := dist[idx]
+			if d < REACH:
+				base = lerpf(ralt[idx] - 0.35, base, smoothstep(hw + 3.0, REACH, d))
+			hgt[idx] = base
+	# mesh: shared vertices on the fine grid, only those that are used
+	var vid := PackedInt32Array(); vid.resize(fw * fh); vid.fill(-1)
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var tris := PackedInt32Array()
+	var vert := func(ix: int, iy: int) -> int:
+		var idx := iy * fw + ix
+		if vid[idx] < 0:
+			vid[idx] = verts.size()
+			verts.append(Vector3(x0 + ix * fc, hgt[idx], y0 + iy * fc))
+			var hl := hgt[iy * fw + maxi(ix - 1, 0)]; var hr := hgt[iy * fw + mini(ix + 1, fw - 1)]
+			var hu := hgt[maxi(iy - 1, 0) * fw + ix]; var hd := hgt[mini(iy + 1, fh - 1) * fw + ix]
+			norms.append(Vector3((hl - hr) / (2.0 * fc), 1.0, (hu - hd) / (2.0 * fc)).normalized())
+		return vid[idx]
+	var skirt := SurfaceTool.new()
+	skirt.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for cy in h - 1:
+		for cx in w - 1:
+			if near[cy * (w - 1) + cx] == 0:
+				var a: int = vert.call(cx * k, cy * k); var b: int = vert.call((cx + 1) * k, cy * k)
+				var c: int = vert.call((cx + 1) * k, (cy + 1) * k); var d: int = vert.call(cx * k, (cy + 1) * k)
+				tris.append_array([a, b, c, a, c, d])
+				continue
+			for sy in k:
+				for sx in k:
+					var ix := cx * k + sx; var iy := cy * k + sy
+					var a: int = vert.call(ix, iy); var b: int = vert.call(ix + 1, iy)
+					var c: int = vert.call(ix + 1, iy + 1); var d: int = vert.call(ix, iy + 1)
+					tris.append_array([a, b, c, a, c, d])
+			# skirts where a fine square meets a coarse one (hides the hairline cracks between them)
+			for side in 4:
+				var ox: int = [0, 1, 0, -1][side]; var oy: int = [-1, 0, 1, 0][side]
+				var nx: int = cx + ox; var ny: int = cy + oy
+				if nx >= 0 and ny >= 0 and nx < w - 1 and ny < h - 1 and near[ny * (w - 1) + nx] == 1:
+					continue
+				for sgm in k:
+					var p0: Vector2i; var p1: Vector2i
+					match side:
+						0: p0 = Vector2i(cx * k + sgm, cy * k); p1 = p0 + Vector2i(1, 0)
+						1: p0 = Vector2i((cx + 1) * k, cy * k + sgm); p1 = p0 + Vector2i(0, 1)
+						2: p0 = Vector2i(cx * k + sgm, (cy + 1) * k); p1 = p0 + Vector2i(1, 0)
+						3: p0 = Vector2i(cx * k, cy * k + sgm); p1 = p0 + Vector2i(0, 1)
+					var v0 := Vector3(x0 + p0.x * fc, hgt[p0.y * fw + p0.x], y0 + p0.y * fc)
+					var v1 := Vector3(x0 + p1.x * fc, hgt[p1.y * fw + p1.x], y0 + p1.y * fc)
+					var dn := Vector3(0, -6.0, 0)
+					for vv in [v0, v1, v1 + dn, v0, v1 + dn, v0 + dn]:
+						skirt.set_normal(Vector3.UP)
+						skirt.add_vertex(vv)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = norms
+	arr[Mesh.ARRAY_INDEX] = tris
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var mi := MeshInstance3D.new()
+	mi.mesh = am
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	_world.add_child(mi)
+	var sk := MeshInstance3D.new()
+	sk.mesh = skirt.commit()
+	sk.material_override = mat
+	sk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_world.add_child(sk)
+	print("terrain: %d x %d fine grid, %d vertices, %d triangles" % [fw, fh, verts.size(), tris.size() / 3])
 
 
 func _add_mesh(st: SurfaceTool, mat: Material, shadows: bool, smooth := false) -> void:

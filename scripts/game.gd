@@ -71,6 +71,14 @@ func _ready() -> void:
 	var view := View3D.new()          # 3d branch: draw the race in 3D
 	add_child(view)
 	view.setup(self, $Camera)
+	if OS.has_environment("DM_SHOT_TRACK"):   # testing: show this track (file name) and maybe zoom out
+		get_tree().create_timer(0.3).timeout.connect(func():
+			load_track("res://tracks/" + OS.get_environment("DM_SHOT_TRACK"))
+			if OS.has_environment("DM_SHOT_ZOOM"):
+				var cam := $Camera as Camera2D
+				cam.set("manual", true)
+				cam.zoom = Vector2.ONE * float(OS.get_environment("DM_SHOT_ZOOM"))
+				cam.position = track.bounds.get_center() * DriftCar.METRE)
 	if OS.has_environment("DM_SHOT_DRIVE"):   # testing: every car floors it and slides
 		get_tree().process_frame.connect(func():
 			if state == State.RACE:
