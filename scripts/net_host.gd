@@ -135,6 +135,14 @@ func _process(dt: float) -> void:
 	_last_state = state
 
 
+## Where a PC joins in 3D: this page's own address on the web build (the 3D preview).
+func _pc_url() -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var u = JavaScriptBridge.eval("location.origin + location.pathname")
+	return String(u).replace("index.html", "") if typeof(u) == TYPE_STRING else ""
+
+
 func _handle(text: String) -> void:
 	var m = JSON.parse_string(text)
 	if typeof(m) != TYPE_DICTIONARY:
@@ -176,6 +184,9 @@ func _handle(text: String) -> void:
 			else:
 				_title.text = "Scan to join"
 				_info.text = "or open  %s\nand enter code  %s" % [join_url.split("?")[0], room_code]
+				var pc := _pc_url()
+				if pc != "":
+					_info.text += "\n\nPC driver (3D):\n%s?join=%s" % [pc, room_code]
 			if m.has("qr"):
 				_set_qr(Marshalls.base64_to_raw(String(m.qr)))
 			else:

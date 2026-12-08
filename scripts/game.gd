@@ -99,6 +99,9 @@ func _ready() -> void:
 	var menu = $StartMenu
 	menu.start_single.connect(_start_single)
 	menu.start_multi.connect(_start_multi)
+	menu.join_pc.connect(func(): get_tree().change_scene_to_file.call_deferred("res://scenes/pc_client.tscn"))
+	if OS.has_feature("web") and preload("res://scripts/pc_client.gd").code_from_url() != "":
+		get_tree().change_scene_to_file.call_deferred("res://scenes/pc_client.tscn")   # ?join=CODE: straight to driving
 	menu.open_editor.connect(func():
 		menu.visible = false
 		$Editor.open(track))

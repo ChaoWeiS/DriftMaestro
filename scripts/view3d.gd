@@ -23,6 +23,9 @@ var camera: Camera3D
 var sun: DirectionalLight3D
 var _world: Node3D                  # road, ground and walls of the current track
 var _walls_built := -1.0
+var chase: DriftCar = null          ## PC driver: follow this car from behind instead of the 2D framing
+var cam_mode := 0                   ## with chase: 0 close behind, 1 further back, 2 high above
+var _chase_dir := Vector2.RIGHT
 var _cars := {}                     # DriftCar -> {root, body, wheels, base, spin, hint, body_id, label}
 static var _model_cache := {}
 
@@ -72,7 +75,7 @@ func _ready() -> void:
 func _process(_dt: float) -> void:
 	if game == null:
 		return
-	var active := cam2d != null and cam2d.is_current() and game.track != null
+	var active: bool = game.track != null and (chase != null or (cam2d != null and cam2d.is_current()))
 	visible = active
 	camera.current = active
 	_show_2d(not active)
@@ -83,7 +86,10 @@ func _process(_dt: float) -> void:
 		_walls_built = walls_now
 		_build_track(game.track)
 	_sync_cars()
-	_follow_camera()
+	if chase != null and _cars.has(chase):
+		_follow_chase(_dt)
+	else:
+		_follow_camera()
 
 
 ## The 2D drawings the 3D view replaces.
@@ -109,6 +115,27 @@ func _follow_camera() -> void:
 	camera.far = maxf(600.0, d * 4.0)
 	camera.near = clampf(d * 0.2, 0.1, 400.0)
 	sun.directional_shadow_max_distance = clampf(d * 2.0, 80.0, 600.0)
+
+
+## Behind your own car (PC driver). The view swings round with the car, leaning towards
+## where it's actually going when it slides, so a drift stays on screen.
+func _follow_chase(dt: float) -> void:
+	var car := chase
+	var root := _cars[car].root as Node3D
+	var fwd := car.forward()
+	var dir := fwd
+	if car.velocity.length() > 4.0:
+		dir = (fwd + car.velocity.normalized()).normalized()
+	var a := lerp_angle(_chase_dir.angle(), dir.angle(), 1.0 - exp(-4.0 * dt))
+	_chase_dir = Vector2.from_angle(a)
+	var params: Array = [[7.0, 2.5, 7.0], [12.0, 4.8, 9.0], [22.0, 30.0, 4.0]][cam_mode]
+	var back := Vector3(_chase_dir.x, 0, _chase_dir.y)
+	var at := root.position + Vector3(0, 0.9, 0)
+	camera.position = at - back * float(params[0]) + Vector3(0, float(params[1]), 0)
+	camera.look_at(at + back * float(params[2]), Vector3.UP)
+	camera.near = 0.1
+	camera.far = 3000.0
+	sun.directional_shadow_max_distance = 120.0
 
 
 func _height_at(p: Vector2, hint: int) -> float:
@@ -254,7 +281,7 @@ func _place_car(car: DriftCar, e: Dictionary) -> void:
 	var label := e.label as Label3D
 	label.text = car.player_name
 	label.modulate = car.paint_color.lightened(0.35)
-	label.visible = game.get("players").size() > 1
+	label.visible = game.get("players").size() > 1 and car != chase   # not over your own car
 
 
 static var _smoke_mat: StandardMaterial3D

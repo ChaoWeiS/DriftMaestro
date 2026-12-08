@@ -1,0 +1,459 @@
+extends Node2D
+## A PC as a driver (3d branch). Joins a TV's room through the relay exactly like a phone does
+## (same "join" and "in" messages), so the TV still runs the race. This screen draws it in 3D from
+## the TV's updates: the track (loaded from this build's own copy, matched by name), every car
+## (placed from the TV's 20-per-second world updates, carried forward between them using their
+## speed and turn rate), a chase camera, the rev counter, engine sound and the mini-map.
+## Keyboard (WASD / arrows + Space) or a gamepad.
+
+const SETTINGS := "user://pc_driver.cfg"
+
+# the bits of the TV game the 3D view and mini-map look at
+var track: Track
+var cars_root := Node2D.new()
+var players := {}                 # id -> {car, name, last, off_p, off_r, v_long, ...}
+var mode := "single"              # mini-map: follow me
+var solo_id := ""
+
+var _walls := 0.0
+var _ws: WebSocketPeer
+var _server_ws := "wss://driftmaestro-relay.onrender.com/ws"
+var _room := ""
+var _name := "Driver"
+var _car_type := "street"
+var _body := "gt"
+var _my_id := ""
+var _my_color := Color.WHITE
+var _joined := false
+var _fb := {}
+var _send_t := 0.0
+var _st := {"steer": 0.0, "throttle": 0.0, "brake": 0.0}
+var _view: View3D
+var _hud: CanvasLayer
+var _form: Control
+var _status: Label
+var _info: Label
+var _center: Label
+var _tach: Tachometer
+var _engine: EngineAudio
+var _code_in: LineEdit
+var _name_in: LineEdit
+var _type_btn: OptionButton
+var _body_btn: OptionButton
+var _cars_data := {}
+
+
+func _ready() -> void:
+	add_child(cars_root)
+	cars_root.visible = false
+	_cars_data = DriftCar.cars_data()
+	_server_ws = _relay_url()
+	_view = View3D.new()
+	add_child(_view)
+	_view.setup(self, null)
+	_build_ui()
+	_engine = EngineAudio.new()
+	add_child(_engine)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--join="):
+			_join.call_deferred()                       # testing: join straight away
+		if arg.begins_with("--shot="):                  # testing: save a screenshot after a few seconds
+			var file := arg.substr(7)
+			var after := float(OS.get_environment("DM_SHOT_AFTER")) if OS.has_environment("DM_SHOT_AFTER") else 6.0
+			get_tree().create_timer(after).timeout.connect(func():
+				get_viewport().get_texture().get_image().save_png(file)
+				get_tree().quit())
+
+
+## The relay to join through: the project setting, --server=, or ?server= in the page address.
+static func _relay_url() -> String:
+	var url := "wss://driftmaestro-relay.onrender.com/ws"
+	if ProjectSettings.has_setting("driftmaestro/server_url"):
+		var c := String(ProjectSettings.get_setting("driftmaestro/server_url")).strip_edges()
+		if c != "":
+			url = c
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--server="):
+			url = arg.trim_prefix("--server=")
+	if OS.has_feature("web"):
+		var q = JavaScriptBridge.eval("new URLSearchParams(location.search).get('server') || ''")
+		if typeof(q) == TYPE_STRING and q != "":
+			url = q
+	return url
+
+
+## A room code in the page address (?join=ABCD), or --join=ABCD when started from a command line.
+static func code_from_url() -> String:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--join="):
+			return arg.trim_prefix("--join=").to_upper()
+	if OS.has_feature("web"):
+		var q = JavaScriptBridge.eval("new URLSearchParams(location.search).get('join') || ''")
+		if typeof(q) == TYPE_STRING:
+			return String(q).to_upper().strip_edges()
+	return ""
+
+
+func active_walls() -> float:
+	return _walls
+
+
+func standings() -> Array:
+	var ids := players.keys()
+	ids.erase(_my_id)
+	return [_my_id] + ids if _my_id != "" else ids
+
+
+# ------------------------------------------------------------------ join form
+
+func _build_ui() -> void:
+	_hud = CanvasLayer.new()
+	add_child(_hud)
+	var cf := ConfigFile.new()
+	cf.load(SETTINGS)
+	_name = String(cf.get_value("driver", "name", "Driver"))
+	_car_type = String(cf.get_value("driver", "car", "street"))
+	_body = String(cf.get_value("driver", "body", "gt"))
+
+	_form = PanelContainer.new()
+	_form.set_anchors_preset(Control.PRESET_CENTER)
+	_form.custom_minimum_size = Vector2(620, 0)
+	_form.position = Vector2(-310, -260)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	_form.add_child(box)
+	var title := Label.new()
+	title.text = "Drive from this PC"
+	title.add_theme_font_size_override("font_size", 40)
+	box.add_child(title)
+	var sub := Label.new()
+	sub.text = "Join a race running on a TV: enter the room code shown on the TV.\nYou drive with WASD / arrow keys + Space, or a gamepad, and see it in 3D here."
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD
+	sub.custom_minimum_size = Vector2(580, 0)
+	box.add_child(sub)
+	_code_in = _field(box, "Room code", code_from_url())
+	_code_in.max_length = 6
+	_name_in = _field(box, "Your name", _name)
+	_name_in.max_length = 14
+	_type_btn = _options(box, "Car type", _cars_data.get("types", []), _car_type)
+	_body_btn = _options(box, "Car", _cars_data.get("bodies", []), _body)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	box.add_child(row)
+	var go := Button.new()
+	go.text = "  JOIN RACE  "
+	go.add_theme_font_size_override("font_size", 30)
+	go.pressed.connect(_join)
+	row.add_child(go)
+	var back := Button.new()
+	back.text = "  Back  "
+	back.add_theme_font_size_override("font_size", 30)
+	back.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main.tscn"))
+	row.add_child(back)
+	_status = Label.new()
+	_status.add_theme_color_override("font_color", Color(1, 0.8, 0.5))
+	box.add_child(_status)
+	_hud.add_child(_form)
+	_code_in.text_submitted.connect(func(_t): _join())
+	_name_in.text_submitted.connect(func(_t): _join())
+
+	_info = Label.new()
+	_info.position = Vector2(24, 18)
+	_info.add_theme_font_size_override("font_size", 30)
+	_info.add_theme_constant_override("outline_size", 8)
+	_info.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	_hud.add_child(_info)
+	_center = Label.new()
+	_center.set_anchors_preset(Control.PRESET_CENTER)
+	_center.offset_left = -500; _center.offset_right = 500; _center.offset_top = -140; _center.offset_bottom = 0
+	_center.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_center.add_theme_font_size_override("font_size", 72)
+	_center.add_theme_constant_override("outline_size", 16)
+	_center.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_hud.add_child(_center)
+	_tach = Tachometer.new()
+	_tach.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_tach.offset_left = -440; _tach.offset_right = -24; _tach.offset_top = -234; _tach.offset_bottom = -24
+	_tach.visible = false
+	_hud.add_child(_tach)
+	var mm := MiniMap.new()
+	mm.game = self
+	_hud.add_child(mm)
+	var help := Label.new()
+	help.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	help.position = Vector2(24, -50)
+	help.offset_top = -50
+	help.text = "C: camera   Esc: leave"
+	help.modulate = Color(1, 1, 1, 0.6)
+	_hud.add_child(help)
+
+
+func _field(box: Control, label: String, value: String) -> LineEdit:
+	var l := Label.new()
+	l.text = label
+	box.add_child(l)
+	var e := LineEdit.new()
+	e.text = value
+	e.add_theme_font_size_override("font_size", 28)
+	box.add_child(e)
+	return e
+
+
+func _options(box: Control, label: String, items: Array, pick: String) -> OptionButton:
+	var l := Label.new()
+	l.text = label
+	box.add_child(l)
+	var o := OptionButton.new()
+	o.add_theme_font_size_override("font_size", 26)
+	for it in items:
+		o.add_item(String(it.get("name", it.get("id"))))
+		o.set_item_metadata(o.item_count - 1, String(it.id))
+		if String(it.id) == pick:
+			o.select(o.item_count - 1)
+	box.add_child(o)
+	return o
+
+
+func _join() -> void:
+	_room = _code_in.text.to_upper().strip_edges()
+	_name = _name_in.text.strip_edges()
+	if _name == "":
+		_name = "Driver"
+	_car_type = String(_type_btn.get_item_metadata(_type_btn.selected)) if _type_btn.item_count > 0 else "street"
+	_body = String(_body_btn.get_item_metadata(_body_btn.selected)) if _body_btn.item_count > 0 else "gt"
+	if _room.length() < 3:
+		_status.text = "Enter the room code from the TV"
+		return
+	var cf := ConfigFile.new()
+	cf.set_value("driver", "name", _name)
+	cf.set_value("driver", "car", _car_type)
+	cf.set_value("driver", "body", _body)
+	cf.save(SETTINGS)
+	_status.text = "Connecting…"
+	_ws = WebSocketPeer.new()
+	_ws.outbound_buffer_size = 1 << 20
+	_ws.inbound_buffer_size = 1 << 20    # the track message can be big
+	var err := _ws.connect_to_url(_server_ws)
+	if err != OK:
+		_status.text = "Can't connect (error %d)" % err
+
+
+# ------------------------------------------------------------------ network
+
+func _process(dt: float) -> void:
+	if _ws:
+		_ws.poll()
+		var st := _ws.get_ready_state()
+		if st == WebSocketPeer.STATE_OPEN:
+			if not _joined:
+				_joined = true
+				_ws.send_text(JSON.stringify({"t": "join", "room": _room, "name": _name, "car": _car_type,
+					"tune": {"body": _body}}))
+			while _ws.get_available_packet_count() > 0:
+				_handle(_ws.get_packet().get_string_from_utf8())
+			_send_t += dt
+			if _my_id != "" and _send_t >= 1.0 / 60.0:
+				_send_t = 0.0
+				_send_input(dt)
+		elif st == WebSocketPeer.STATE_CLOSED and _joined:
+			_joined = false
+			_my_id = ""
+			_ws = null
+			_form.visible = true
+			_status.text = "Disconnected from the race"
+	_advance(dt)
+	_update_hud(dt)
+
+
+func _handle(text: String) -> void:
+	var m = JSON.parse_string(text)
+	if typeof(m) != TYPE_DICTIONARY:
+		return
+	match String(m.get("t", "")):
+		"joined":
+			_my_id = String(m.id)
+			solo_id = _my_id
+			_form.visible = false
+		"assign":
+			_my_color = Color.html(String(m.color))
+		"error", "full":
+			_status.text = String(m.get("msg", "Can't join"))
+			_form.visible = true
+		"map":
+			_load_track(m)
+		"w":
+			_world(m.c)
+		"fb":
+			if String(m.get("id", "")) == _my_id:
+				_fb = m
+		"host_gone":
+			_center.text = "TV disconnected…"
+		"host_back":
+			_center.text = ""
+
+
+## The track the TV is showing: this build has its own copy (with the road heights and hills);
+## a track drawn in the TV's editor is built from the outline the TV sends (flat).
+func _load_track(m: Dictionary) -> void:
+	_walls = float(m.get("walls", 0.0))
+	var name := String(m.get("name", ""))
+	for f in Track.list_files():
+		var d = JSON.parse_string(FileAccess.get_file_as_string(f))
+		if typeof(d) == TYPE_DICTIONARY and String(d.get("name", "")) == name:
+			track = Track.load_file(f)
+			track.walls = _walls
+			track._compute_walls()
+			return
+	var pts := []
+	for p in m.get("pts", []):
+		pts.append(p)
+	track = Track.from_dict({"name": name, "width": m.get("width", 13.0), "points": pts, "walls": _walls,
+		"open": m.get("open", false)})
+
+
+## A world update: every car's pose, speed and turn rate. Each car carries on from it (see _advance).
+func _world(list: Array) -> void:
+	var seen := {}
+	var now := Time.get_ticks_msec() / 1000.0
+	for e in list:
+		var id := String(e[0])
+		seen[id] = true
+		var p: Dictionary = players.get(id, {})
+		if p.is_empty():
+			var nc := DriftCar.new()
+			nc.player_name = _name if id == _my_id else ""
+			cars_root.add_child(nc)
+			if e.size() > 10:
+				nc.apply_tune(_car_type if id == _my_id else "street", {"body": String(e[10])})
+			p = {"car": nc, "name": nc.player_name, "off_p": Vector2.ZERO, "off_r": 0.0, "v_long": 0.0, "acc": 0.0}
+			players[id] = p
+			if id == _my_id:
+				_view.chase = nc
+		var car: DriftCar = p.car
+		var pos := Vector2(float(e[1]), float(e[2])) * DriftCar.METRE
+		var rot := float(e[3])
+		# where we'd drawn it vs where it is: fade that difference out instead of jumping
+		if p.has("t"):
+			p.off_p = car.position - pos
+			p.off_r = wrapf(car.rotation - rot, -PI, PI)
+			if p.off_p.length() > 6.0 * DriftCar.METRE:
+				p.off_p = Vector2.ZERO
+				p.off_r = 0.0
+		var vel := Vector2(float(e[4]), float(e[5]))
+		var v_long := vel.dot(Vector2.RIGHT.rotated(rot))
+		if p.has("t"):
+			var gap: float = maxf(now - float(p.t), 0.02)
+			p.acc = lerpf(float(p.acc), (v_long - float(p.v_long)) / gap, 0.5)
+		p.v_long = v_long
+		p.t = now
+		p.base_p = pos
+		p.base_r = rot
+		p.vel = vel
+		p.yaw = -float(e[6])
+		car.steer_angle = float(e[7]) * deg_to_rad(car.max_steer_deg)
+		car.paint_color = Color.html(String(e[8]))
+		car.drifting = int(e[9]) == 1
+		if e.size() > 10 and String(e[10]) != car.body_id:
+			car.apply_tune(_car_type if id == _my_id else "street", {"body": String(e[10])})
+	for id in players.keys():
+		if not seen.has(id):
+			(players[id].car as Node).queue_free()
+			players.erase(id)
+
+
+## Between updates each car keeps going at its last speed and turn rate (for up to 0.2 s), and any
+## jump from a new update is faded out over a moment.
+func _advance(dt: float) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	for id in players:
+		var p: Dictionary = players[id]
+		if not p.has("t"):
+			continue
+		var car: DriftCar = p.car
+		var age := minf(now - float(p.t), 0.2)
+		var fade := exp(-12.0 * age)
+		car.rotation = float(p.base_r) + float(p.yaw) * age + float(p.off_r) * fade
+		car.position = (p.base_p as Vector2) + (p.vel as Vector2) * age * DriftCar.METRE + (p.off_p as Vector2) * fade
+		car.velocity = p.vel
+		car.speed = (p.vel as Vector2).length()
+		# body lean, dive and squat (as car.gd)
+		var lat_g := float(p.v_long) * -float(p.yaw)
+		car.set("_roll", lerpf(float(car.get("_roll")), clampf(lat_g * 0.007, -0.1, 0.1), 1.0 - exp(-8.0 * dt)))
+		car.set("_pitch", lerpf(float(car.get("_pitch")), clampf(-float(p.acc) * 0.008, -0.07, 0.08), 1.0 - exp(-6.0 * dt)))
+
+
+## Keyboard / gamepad -> the TV, ~60 times a second (same message as a phone).
+func _send_input(dt: float) -> void:
+	var key := func(a: Key, b: Key) -> bool: return Input.is_physical_key_pressed(a) or Input.is_physical_key_pressed(b)
+	var dir := (1.0 if key.call(KEY_A, KEY_LEFT) else 0.0) - (1.0 if key.call(KEY_D, KEY_RIGHT) else 0.0)
+	var pad_x := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
+	var touching := dir != 0.0 or absf(pad_x) > 0.15
+	var me: DriftCar = players[_my_id].car if players.has(_my_id) else null
+	if dir != 0.0:
+		_st.steer = move_toward(_st.steer, dir, 2.5 * dt)
+	elif absf(pad_x) > 0.15:
+		_st.steer = -signf(pad_x) * inverse_lerp(0.15, 1.0, absf(pad_x))
+	elif me:
+		_st.steer = rad_to_deg(me.steer_angle) / me.max_steer_deg   # follow the self-centring wheel
+	_st.throttle = move_toward(_st.throttle, 1.0 if key.call(KEY_W, KEY_UP) else 0.0, 4.0 * dt)
+	_st.brake = move_toward(_st.brake, 1.0 if key.call(KEY_S, KEY_DOWN) else 0.0, 6.0 * dt)
+	if OS.has_environment("DM_SHOT_DRIVE"):          # testing: floor it, turn, then slide
+		_st.throttle = 1.0
+		_st.steer = 0.5
+		touching = true
+	var gas := maxf(_st.throttle, Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT))
+	var brake := maxf(_st.brake, Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT))
+	var hand := Input.is_physical_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_A) \
+			or Input.is_joy_button_pressed(0, JOY_BUTTON_B)
+	if me:
+		me.throttle = gas          # for the engine sound
+		me.handbrake = hand
+	_ws.send_text('{"t":"in","s":%.3f,"k":%d,"g":%.3f,"b":%.3f,"h":%d}' % [
+		clampf(_st.steer, -1, 1), 1 if touching else 0, gas, brake, 1 if hand else 0])
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	var k := event as InputEventKey
+	if not k.pressed or k.echo:
+		return
+	if k.physical_keycode == KEY_C and _my_id != "":
+		_view.cam_mode = (_view.cam_mode + 1) % 3
+	elif k.physical_keycode == KEY_ESCAPE and _my_id != "":
+		_ws.close()
+
+
+# ------------------------------------------------------------------ HUD
+
+func _update_hud(dt: float) -> void:
+	var me: DriftCar = players[_my_id].car if players.has(_my_id) else null
+	_tach.visible = me != null and not _fb.is_empty()
+	if me == null or _fb.is_empty():
+		_info.text = ""
+		_engine.stop()
+		return
+	me.rpm = float(_fb.get("rpm", 900))
+	me.slip_deg = float(_fb.get("sl", 0))
+	var g := int(_fb.get("gr", 1))
+	me.gear = maxi(1, g)
+	_tach.show_car(me.rpm, me.redline, float(_fb.get("v", 0)), "R" if g < 0 else str(g))
+	_engine.setup()
+	_engine.update(dt, me)
+	_engine.crash(float(_fb.get("hit", 0)))
+	var st := int(_fb.get("st", 0))
+	var n := int(_fb.get("n", 1))
+	var lap := "%d / %d" % [int(_fb.get("lap", 1)), int(_fb.get("laps", 1))]
+	match st:
+		0:
+			_info.text = "Waiting for the TV to start the race   (%d driver%s)" % [n, "" if n == 1 else "s"]
+			_center.text = ""
+		1:
+			_info.text = ""
+			var cd := int(ceil(float(_fb.get("cd", 0))))
+			_center.text = str(cd) if cd > 0 else "GO!"
+		2:
+			_info.text = "P%d / %d     Lap %s" % [int(_fb.get("pos", 1)), n, lap]
+			_center.text = ""
+		3:
+			var fin := int(_fb.get("fin", 0))
+			_info.text = ""
+			_center.text = ("Finished P%d" % fin) if fin > 0 else "Race over"

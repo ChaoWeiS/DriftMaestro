@@ -7,6 +7,7 @@ extends CanvasLayer
 signal start_single(track_file: String, laps: int, walls: bool, phone_mode: String)   # phone_mode "" = keyboard/gamepad, "wheel" or "tilt"
 signal start_multi(track_file: String, laps: int, walls: bool)
 signal open_editor
+signal join_pc          # 3d branch: drive in a race on another screen, from this PC
 
 const TITLE_COLOR := Color(1.0, 0.76, 0.1)
 
@@ -71,6 +72,7 @@ func _ready() -> void:
 	column.add_child(_main)
 	_big(_main, "Single player", "Race the clock on this screen: keyboard or gamepad", func(): _show_setup("single"))
 	_big(_main, "Multiplayer", "Friends join with their phones: scan the QR code", func(): _show_setup("multi"))
+	_big(_main, "Join a race from this PC", "Drive in 3D with keyboard or gamepad: race shown on another TV", func(): join_pc.emit())
 	_big(_main, "Track editor", "Draw your own tracks", func(): open_editor.emit())
 
 	# ---- setup page
