@@ -271,7 +271,7 @@ func _update_setup() -> void:
 	_laps_minus.visible = not one_run
 	_laps_plus.visible = not one_run
 	_controls_row.visible = _setup_for == "single"
-	_car_row.visible = _setup_for == "single" and _ctl == ""     # with a phone, its garage picks
+	_car_row.visible = _setup_for == "single"     # keyboard, gamepad or a phone: the car is picked here
 	for id: String in _type_buttons:
 		(_type_buttons[id] as Button).button_pressed = id == solo_type
 	for id: String in _body_buttons:
