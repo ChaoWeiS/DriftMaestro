@@ -156,7 +156,7 @@ func _follow_chase(dt: float) -> void:
 	if String(v[0]) == "cockpit":
 		_cockpit.show_for(root)
 		# the driver's head: left seat, just behind the middle, turning and tilting with the car
-		var eye := root.global_transform * Vector3(0.36, 1.42, 0.3)
+		var eye := root.global_transform * Vector3(0.36, 1.3, -0.6)
 		camera.global_transform = Transform3D(root.global_transform.basis * Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, deg_to_rad(-5.0)), eye)
 		camera.near = 0.03
 		_chase_dir = car.forward()
