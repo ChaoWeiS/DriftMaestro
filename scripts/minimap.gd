@@ -2,6 +2,9 @@ extends Control
 class_name MiniMap
 ## TV mini-map: the whole track (north up), every car as a dot in its colour; in single
 ## player your car is ringed in white. Top-right corner, moved left while the join panel shows.
+## Zoomed mode (like the phone's): ~700 m round your car (single player) or the race leader,
+## turning with it so the road ahead is up. Long roads start zoomed; click the map or press M
+## to switch, and the choice is remembered for long and short tracks separately.
 
 const SIZE := 300.0
 var game: Node                      # game.gd
@@ -9,10 +12,16 @@ var _track: Track
 var _line := PackedVector2Array()
 var _k := 1.0
 var _off := Vector2.ZERO
+var zoomed := false
+const AHEAD := 420.0                 # metres shown above the followed car when zoomed
+const LONG_TRACK := 2500.0           # longer than this: starts zoomed
+const PREFS := "user://minimap.cfg"
 
 
 func _ready() -> void:
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	clip_contents = true
+	tooltip_text = ""
 	set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	custom_minimum_size = Vector2(SIZE, SIZE)
 	size = Vector2(SIZE, SIZE)
@@ -34,8 +43,35 @@ func _process(_dt: float) -> void:
 	queue_redraw()
 
 
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_toggle()
+		accept_event()
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if visible and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_M:
+		_toggle()
+
+
+func _toggle() -> void:
+	zoomed = not zoomed
+	var cf := ConfigFile.new()
+	cf.load(PREFS)
+	cf.set_value("minimap", _kind(), zoomed)
+	cf.save(PREFS)
+	queue_redraw()
+
+
+func _kind() -> String:
+	return "long" if _track and _track.length > LONG_TRACK else "short"
+
+
 func _build(t: Track) -> void:
 	_track = t
+	var cf := ConfigFile.new()
+	cf.load(PREFS)
+	zoomed = bool(cf.get_value("minimap", _kind(), t.length > LONG_TRACK))
 	_line.clear()
 	var b := t.bounds
 	var pad := 18.0
@@ -56,6 +92,9 @@ func _draw() -> void:
 	bg.bg_color = Color(0.04, 0.05, 0.07, 0.55)
 	bg.set_corner_radius_all(16)
 	draw_style_box(bg, Rect2(Vector2.ZERO, Vector2(SIZE, SIZE)))
+	if zoomed and _focus():
+		_draw_zoomed(_focus())
+		return
 	draw_polyline(_line, Color(0, 0, 0, 0.6), 9.0, true)
 	draw_polyline(_line, Color(0.92, 0.93, 0.96, 0.95), 4.5, true)
 	draw_circle(_off + _track.pose_at(_track.start_dist()).origin * _k, 6.0, Color(0.2, 0.83, 0.6))
@@ -74,3 +113,53 @@ func _draw() -> void:
 		var p := _off + mine.position / DriftCar.METRE * _k
 		draw_circle(p, 11.0, Color.WHITE)
 		draw_circle(p, 8.0, mine.paint_color)
+
+
+## The car the zoomed map follows: yours in single player, else the race leader.
+func _focus() -> DriftCar:
+	if game.players.is_empty():
+		return null
+	if game.mode == "single" and game.players.has(game.solo_id):
+		return game.players[game.solo_id].car
+	var order: Array = game.standings()
+	return game.players[order[0]].car if not order.is_empty() else null
+
+
+func _draw_zoomed(me: DriftCar) -> void:
+	const M := DriftCar.METRE
+	var k := SIZE * 0.66 / AHEAD
+	var at := me.position / M
+	var xf := Transform2D(0.0, Vector2(SIZE * 0.5, SIZE * 0.72)) * Transform2D(-PI * 0.5 - me.rotation, Vector2.ZERO) \
+		* Transform2D(0.0, Vector2(k, k), 0.0, Vector2.ZERO) * Transform2D(0.0, -at)
+	draw_set_transform_matrix(xf)
+	# the road near the car, in runs
+	var reach2 := (AHEAD * 1.6) * (AHEAD * 1.6)
+	var n := _track.pts.size()
+	var runs: Array[PackedVector2Array] = []
+	var run := PackedVector2Array()
+	for i in range(0, n + (0 if _track.open else 1)):
+		var p := _track.pts[i % n]
+		if p.distance_squared_to(at) < reach2:
+			run.append(p)
+		elif run.size() > 0:
+			runs.append(run); run = PackedVector2Array()
+	if run.size() > 0:
+		runs.append(run)
+	for pass_i in 2:
+		var w := (13.0 if pass_i == 0 else 7.0) / k
+		var col := Color(0, 0, 0, 0.6) if pass_i == 0 else Color(0.92, 0.93, 0.96, 0.95)
+		for r in runs:
+			if r.size() >= 2:
+				draw_polyline(r, col, w)
+	draw_circle(_track.pose_at(_track.start_dist()).origin, 8.0 / k, Color(0.2, 0.83, 0.6))
+	if _track.open:
+		draw_circle(_track.pose_at(_track.finish_dist()).origin, 8.0 / k, Color(0.96, 0.25, 0.37))
+	for id in game.players:
+		var car: DriftCar = game.players[id].car
+		if car == me:
+			continue
+		draw_circle(car.position / M, 8.0 / k, Color(0, 0, 0, 0.7))
+		draw_circle(car.position / M, 6.0 / k, car.paint_color)
+	draw_circle(at, 11.0 / k, Color.WHITE)
+	draw_circle(at, 8.0 / k, me.paint_color)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
