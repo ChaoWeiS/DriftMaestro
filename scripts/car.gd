@@ -145,6 +145,7 @@ var grip_mul := 1.0
 var gear := 1                          ## forward gear, 1..n
 var rpm := 900.0                       ## what the rev counter and engine sound show
 var _shift_left := 0.0
+var engine_brake := 2.2              ## off-throttle slowing at the redline (m/s²), more in low gears
 var _tuned := false
 
 var body_id := DEFAULT_BODY
@@ -259,6 +260,7 @@ func apply_tune(type_id: String, p_tune: Dictionary) -> void:
 		torque_curve.append(Vector2(float(pt[0]), float(pt[1])))
 	wheel_radius = float(c.get("wheel_radius", 0.33))
 	final_drive = _span(c.get("final_drive"), gearing, 5.6)
+	engine_brake = float(c.get("engine_brake", 2.2))
 	engine_power = float(c.get("power", 0.75)) * float(ty.get("power", 1.0))
 	traction = float(c.get("traction", 13.5))
 	shift_time = float(c.get("shift_time", 0.12))
@@ -295,6 +297,14 @@ func _torque(r: float) -> float:
 ## Engine speed the road wheels would give in the current gear.
 func _wheel_rpm(v_long: float) -> float:
 	return absf(v_long) * 60.0 / (TAU * wheel_radius) * gear_ratios[gear - 1] * final_drive
+
+
+## Engine braking: lifting off slows the car through the gearbox, harder at high revs and in low gears.
+func _engine_braking(v_long: float) -> float:
+	if v_long < 2.0 or _shift_left > 0.0:
+		return 0.0
+	var rev := clampf(_wheel_rpm(v_long) / redline, 0.0, 1.1)
+	return engine_brake * (1.0 - throttle) * rev * gear_ratios[gear - 1] * final_drive / 4.0
 
 
 ## Forward push from the engine at full throttle (m/s²), limited by what the tyres can put down.
@@ -414,6 +424,7 @@ func step(dt: float) -> void:
 	if handbrake:
 		accel -= signf(v_long) * brake_decel * 0.3
 	accel -= signf(v_long) * rolling_resist + v_long * absf(v_long) * air_drag
+	accel -= _engine_braking(v_long)
 	accel += slope_accel             # downhill helps, uphill drags
 	if on_grass:
 		accel -= v_long * grass_drag

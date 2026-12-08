@@ -170,7 +170,7 @@ const CarModel = {
     const gripMul = CarModel.span(c.downforce_grip, tune.downforce, 1) * (ty.grip || 1);
     return {
       typeId: ty.id || 'street', name: ty.name || 'Street', tune,
-      ratios: c.ratios || [3.4, 2.2, 1.6, 1.25, 1.0], wheelR: c.wheel_radius || 0.33,
+      ratios: c.ratios || [3.4, 2.2, 1.6, 1.25, 1.0], wheelR: c.wheel_radius || 0.33, engineBrake: c.engine_brake == null ? 2.2 : c.engine_brake,
       finalDrive: CarModel.span(c.final_drive, tune.gearing, 5.6),
       power: (c.power || 0.75) * (ty.power || 1), traction: c.traction || 13.5, shiftTime: c.shift_time || 0.12,
       torque: c.torque || [[0, 1], [10000, 1]],
@@ -199,6 +199,12 @@ const CarModel = {
     return Math.min(spec.traction * (spec.driveTraction || 1) * gm * spec.gripMul, spec.power * CarModel.torqueAt(spec, Math.max(wr, spec.idle)) * spec.ratios[gear - 1] * spec.finalDrive);
   },
   resist(spec, v) { return (v > 0 ? 0.8 : 0) + spec.drag * v * v; },
+  // lifting off slows the car through the gearbox: harder at high revs and in low gears (same as car.gd)
+  engineBraking(spec, v, gear) {
+    if (v < 2) return 0;
+    const rev = Math.min(1.1, CarModel.wheelRpm(spec, v, gear) / spec.redline);
+    return (spec.engineBrake || 0) * rev * spec.ratios[gear - 1] * spec.finalDrive / 4;
+  },
   // a flat-out straight-line run: 0-100 km/h time and top speed (km/h)
   performance(spec) {
     let v = 0, t = 0, gear = 1, shift = 0, t100 = 0;
@@ -334,6 +340,7 @@ class PracticeRace {
     if (brake > 0) { if (vl > 0.5) acc -= Math.pow(brake, S.brakeCurve) * S.brake; else if (vl > -P.reverseMax) acc -= brake * P.reverseAccel; }
     if (hand) acc -= Math.sign(vl) * S.brake * 0.3;
     acc -= Math.sign(vl) * P.rolling + vl * Math.abs(vl) * S.drag;
+    if (c.shift <= 0) acc -= (1 - throttle) * CarModel.engineBraking(S, vl, c.gear);
     acc += c.slope || 0;                                  // downhill helps, uphill drags
     if (c.grass) acc -= vl * P.grassDrag;
     let nl = vl + acc * dt;

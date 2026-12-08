@@ -104,7 +104,9 @@
     "push": 0.1,
     "oversteer": 0.95
    }
-  }
+  },
+  "engine_brake": 1.8,
+  "_engine_brake": "slowing (m/s\u00b2) off the throttle, at the redline with gearing x final drive of 4; scales with rpm and the gear (low gears hold back harder)"
  },
  "types": [
   {
