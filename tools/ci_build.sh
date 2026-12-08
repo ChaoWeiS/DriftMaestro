@@ -12,7 +12,7 @@ grep -n "const BUILD" scripts/net_host.gd
 $GODOT --headless --import || true
 # smoke test: run the game for a few seconds (menu, then straight into each mode)
 LOG=$(mktemp)
-for MODE in "" setup single single-phone multi editor mountain bodies; do
+for MODE in "" setup single single-phone multi editor mountain bodies lobby; do
   echo "--- smoke: ${MODE:-menu}" | tee -a "$LOG"
   ARGS=""; [ -n "$MODE" ] && ARGS="-- --autostart=$MODE"
   timeout 60 $GODOT --headless --quit-after 420 $ARGS 2>&1 | tee -a "$LOG" || true

@@ -276,6 +276,10 @@ func _handle(text: String) -> void:
 			_form.visible = false
 		"assign":
 			_my_color = Color.html(String(m.color))
+			_center.text = ""
+		"wait":           # a race is on: the TV lets us in when it finishes
+			_form.visible = false
+			_center.text = "A race is on\nyou'll join when it finishes"
 		"error", "full":
 			_status.text = String(m.get("msg", "Can't join"))
 			_form.visible = true
@@ -418,6 +422,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if k.physical_keycode == KEY_C and _my_id != "":
 		_view.cam_mode = (_view.cam_mode + 1) % 3
+	elif (k.physical_keycode == KEY_ENTER or k.physical_keycode == KEY_KP_ENTER) and _my_id != "" and _ws:
+		var st := int(_fb.get("st", 0))
+		if st == 0 or st == 3:
+			_ws.send_text('{"t":"start"}')          # same as a phone's Start race button
 	elif k.physical_keycode == KEY_ESCAPE and _my_id != "":
 		_ws.close()
 
@@ -444,7 +452,7 @@ func _update_hud(dt: float) -> void:
 	var lap := "%d / %d" % [int(_fb.get("lap", 1)), int(_fb.get("laps", 1))]
 	match st:
 		0:
-			_info.text = "Waiting for the TV to start the race   (%d driver%s)" % [n, "" if n == 1 else "s"]
+			_info.text = "Free driving   (%d driver%s)    Enter: start the race" % [n, "" if n == 1 else "s"]
 			_center.text = ""
 		1:
 			_info.text = ""
@@ -457,3 +465,4 @@ func _update_hud(dt: float) -> void:
 			var fin := int(_fb.get("fin", 0))
 			_info.text = ""
 			_center.text = ("Finished P%d" % fin) if fin > 0 else "Race over"
+			_info.text = "Enter: race again"
