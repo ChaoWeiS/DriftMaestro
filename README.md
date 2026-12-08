@@ -78,6 +78,9 @@ They form a closed loop through the points, in metres, with the start line at th
 
 **TV:** open **https://chaoweis.github.io/DriftMaestro/**, press F11 for full screen, then scan the QR code with phones.
 
+**3D preview:** the `3d` branch (an experiment, kept apart so the live game can't break) is published at
+**https://chaoweis.github.io/DriftMaestro/3d/**. Every push to `main` or `3d` builds both.
+
 GitHub builds and publishes this page automatically on every push to `main` (`.github/workflows/build.yml`). It connects to the hosted server. To use a different server, add `?server=wss://...` to the address.
 
 Each build also produces a Windows `.exe`, which you can download from the run's *Artifacts* on the Actions tab.
