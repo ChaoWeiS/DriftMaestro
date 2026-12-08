@@ -228,6 +228,7 @@ wss.on('connection', (ws, req) => {
         for (const k of ['gearing', 'brakes', 'downforce']) if (typeof t[k] === 'number') ws.tune[k] = num(t[k], 0, 1);
         if (['rwd', 'fwd', 'awd'].includes(t.drive)) ws.tune.drive = t.drive;
         if (/^[a-z0-9_]{1,24}$/.test(String(t.body || ''))) ws.tune.body = String(t.body);
+        if (/^#[0-9a-fA-F]{6}$/.test(String(t.color || ''))) ws.tune.color = String(t.color).toLowerCase();   // chosen paint
         room.phones.set(id, ws);
         send(ws, { t: 'joined', id, code });
         send(room.host, { t: 'join', id, name, car: ws.car, tune: ws.tune });

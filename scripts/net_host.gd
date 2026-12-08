@@ -192,6 +192,8 @@ func _handle(text: String) -> void:
 			var car: DriftCar = game.add_player(id, String(m.get("name", "Driver")))
 			var tune_in = m.get("tune", {})
 			car.apply_tune(String(m.get("car", "street")), tune_in if typeof(tune_in) == TYPE_DICTIONARY else {})
+			if typeof(tune_in) == TYPE_DICTIONARY and String(tune_in.get("color", "")).begins_with("#"):
+				game.set_chosen_colour(id, Color.html(String(tune_in.color)))
 			if not _net_ids.has(id):
 				_net_ids.append(id)
 			_send({"t": "assign", "id": id, "color": "#" + car.paint_color.to_html(false)})
