@@ -132,7 +132,8 @@ func _start_single(file: String, p_laps: int, walls: bool, phone_mode: String = 
 		$NetHost.start()
 	else:
 		solo_id = "solo"
-		add_player("solo", "You", Color(1.0, 0.75, 0.1))
+		var car: DriftCar = add_player("solo", "You", Color(1.0, 0.75, 0.1))
+		car.apply_tune($StartMenu.solo_type, {"body": $StartMenu.solo_body})   # the car picked on the setup screen
 		start_race()
 	_apply_mode_ui()
 
