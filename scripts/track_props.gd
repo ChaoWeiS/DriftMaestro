@@ -90,10 +90,11 @@ static func _place(t: Track) -> Dictionary:
 	# taken spots, in a grid for spacing checks
 	const SCELL := 8.0
 	var taken := {}
-	var terrain_rect := Rect2()
+	# inside the ground that's drawn: the terrain grid, or the flat field's outer barrier
+	var area := t.bounds.grow(-3.0)
 	if not t.terrain.is_empty():
 		var T := t.terrain
-		terrain_rect = Rect2(float(T.x0), float(T.y0), (int(T.w) - 1) * float(T.cell), (int(T.h) - 1) * float(T.cell)).grow(-20.0)
+		area = Rect2(float(T.x0), float(T.y0), (int(T.w) - 1) * float(T.cell), (int(T.h) - 1) * float(T.cell)).grow(-20.0)
 	var limit := int(st.max)
 	var radius_of := func(kind: String, s: float) -> float:
 		return float(info()[kind].size) * 0.5 * s * (0.55 if TREES.has(kind) else 0.8)
@@ -142,7 +143,7 @@ static func _place(t: Track) -> Dictionary:
 						dens = 0.55 * (0.6 + 0.4 * noise.get_noise_2dv(p * 1.7 + Vector2(500, 0)))
 					if roll > dens:
 						continue
-					if terrain_rect.size.x > 0.0 and not terrain_rect.has_point(p):
+					if not area.has_point(p):
 						continue
 					var r: float = radius_of.call(kind, s)
 					if _near_road(t, grid, CELL, p) < edge + r:
