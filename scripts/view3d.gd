@@ -142,6 +142,8 @@ var _spec_key := ""
 var _spec_dir := Vector2.RIGHT
 var _spec_eye := Vector3.ZERO
 var _spec_look := Vector3.ZERO
+var _spec_off := Vector3.ZERO           # the camera's place around the car (eased)
+var _spec_look_off := Vector3.ZERO
 
 
 ## The director (game.director) has a car or two in a tracking shot (not an overhead one).
@@ -177,8 +179,10 @@ func _follow_spectator(dt: float) -> void:
 	var key := "%s|%s|%s" % [shot.kind, str(shot.ids), shot.angle]
 	var cut := key != _spec_key
 	_spec_key = key
-	var dir := vel.normalized() if vel.length() > 3.0 else cars[0].forward()
-	_spec_dir = dir if cut else Vector2.from_angle(lerp_angle(_spec_dir.angle(), dir.angle(), 1.0 - exp(-3.0 * dt)))
+	var dir := cars[0].forward()
+	if vel.length() > 3.0:
+		dir = (vel.normalized() + dir).normalized()      # between where it points and where it goes
+	_spec_dir = dir if cut else Vector2.from_angle(lerp_angle(_spec_dir.angle(), dir.angle(), 1.0 - exp(-2.5 * dt)))
 	var k := (0.8 if bool(shot.close) else 1.0) * (1.0 + spread / 14.0)
 	var fwd := Vector3(_spec_dir.x, 0.0, _spec_dir.y)
 	var side := Vector3(-fwd.z, 0.0, fwd.x)
@@ -200,10 +204,20 @@ func _follow_spectator(dt: float) -> void:
 	eye.y = maxf(eye.y, _ground_y(p2) + 1.0)
 	if track and not track.alt.is_empty():
 		eye.y = maxf(eye.y, _height_at(p2, -1) + 1.0)
-	# the camera keeps its place relative to the car (only the heading is smoothed), so a fast
-	# car stays where the shot put it instead of running out of the frame
-	_spec_eye = eye
-	_spec_look = look
+	# The camera rides with the car (it moves by however far the car moved, so a fast car stays
+	# where the shot put it), and only its place around the car eases towards the wanted one: a
+	# hill rising under the camera or the car twitching in a slide moves it smoothly, not in jumps.
+	var off := eye - centre
+	var look_off := look - centre
+	if cut:
+		_spec_off = off
+		_spec_look_off = look_off
+	else:
+		_spec_off = _spec_off.lerp(off, 1.0 - exp(-3.0 * dt))
+		_spec_look_off = _spec_look_off.lerp(look_off, 1.0 - exp(-5.0 * dt))
+	_spec_eye = centre + _spec_off
+	_spec_eye.y = maxf(_spec_eye.y, _ground_y(Vector2(_spec_eye.x, _spec_eye.z)) + 0.4)   # never inside a hill
+	_spec_look = centre + _spec_look_off
 	camera.fov = 50.0
 	camera.near = 0.1
 	camera.far = 3000.0
