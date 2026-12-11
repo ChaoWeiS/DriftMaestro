@@ -46,6 +46,7 @@ var _cars_data := {}
 
 
 func _ready() -> void:
+	add_child(Fullscreen.new())        # full-screen button and F key (not while typing)
 	add_child(cars_root)
 	cars_root.visible = false
 	_cars_data = DriftCar.cars_data()

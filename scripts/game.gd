@@ -70,6 +70,7 @@ var _results: HBoxContainer             # single player: buttons after a race
 
 
 func _ready() -> void:
+	add_child(Fullscreen.new())        # full-screen button and F key
 	view3d = View3D.new()             # 3d branch: draw the race in 3D
 	add_child(view3d)
 	view3d.setup(self, $Camera)
