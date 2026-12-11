@@ -31,10 +31,11 @@ const PROP_CELL := 200.0           # metres: scenery drawn in squares this big (
 
 class PropCell extends Node2D:
 	var ground
+	var props := {}                   # the placement these ids index (not the track's latest)
 	var ids := PackedInt32Array()
 
 	func _draw() -> void:
-		ground.draw_props(self, ids)
+		ground.draw_props(self, props, ids)
 
 
 class Piece extends Node2D:
@@ -69,6 +70,7 @@ func _rebuild_pieces() -> void:
 		_overlay.queue_free()
 		_overlay = null
 	for c in _prop_cells:
+		c.visible = false
 		c.queue_free()
 	_prop_cells.clear()
 	if track == null or track.sample_count() < 3:
@@ -92,6 +94,7 @@ func _rebuild_pieces() -> void:
 ## 3D model taken from straight above, with a soft shadow away from the sun.
 func _rebuild_props() -> void:
 	for c in _prop_cells:
+		c.visible = false
 		c.queue_free()
 	_prop_cells.clear()
 	var P := TrackProps.for_track(track)
@@ -112,6 +115,7 @@ func _rebuild_props() -> void:
 			return float(info[P.kinds[P.kind[a]]].height) * P.scale[a] < float(info[P.kinds[P.kind[b]]].height) * P.scale[b])
 		var c := PropCell.new()
 		c.ground = self
+		c.props = P
 		c.ids = PackedInt32Array(ids)
 		add_child(c)
 		_prop_cells.append(c)
@@ -124,10 +128,7 @@ static func _prop_texture(kind: String) -> Texture2D:
 	return _prop_tex[kind]
 
 
-func draw_props(ci: CanvasItem, ids: PackedInt32Array) -> void:
-	if track == null:
-		return
-	var P := TrackProps.for_track(track)
+func draw_props(ci: CanvasItem, P: Dictionary, ids: PackedInt32Array) -> void:
 	var info := TrackProps.info()
 	var sun := Vector2(-DriftCar.SUN.x, -DriftCar.SUN.y).normalized()     # shadows fall away from the sun
 	for pass_i in 2:
