@@ -432,6 +432,7 @@ func _make_car(car: DriftCar) -> Dictionary:
 	# a few models have faces pointing inwards (seen from outside they'd be missing): both sides
 	var two_sided := bool(info.get("double_sided", false))
 	var mats: Array[ShaderMaterial] = []
+	var extra_paint: Array[BaseMaterial3D] = []
 	for n in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -451,6 +452,11 @@ func _make_car(car: DriftCar) -> Dictionary:
 				shm.set_shader_parameter("paint_luma", float(info.get("paint_luma", 0.5)))
 				mi.set_surface_override_material(s, shm)
 				mats.append(shm)
+			elif sm is BaseMaterial3D and String(sm.resource_name) == "paint":
+				# a part added over the source model (tools/car_details.py): in the car's colour
+				var pm := (sm as BaseMaterial3D).duplicate() as BaseMaterial3D
+				mi.set_surface_override_material(s, pm)
+				extra_paint.append(pm)
 			elif two_sided and sm is BaseMaterial3D:
 				var dm := (sm as BaseMaterial3D).duplicate() as BaseMaterial3D
 				dm.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -487,7 +493,7 @@ func _make_car(car: DriftCar) -> Dictionary:
 			smoke.append(ps)
 	var e := {"smoke": smoke, "root": root, "model": model, "parts": parts, "part_base": parts.map(func(p): return p.transform),
 		"wheels": wheels, "spin": 0.0, "hint": -1, "body_id": car.body_id, "label": label, "mats": mats,
-		"stand_in": scene == null, "flat_paint": model.get_meta("paint", null)}
+		"stand_in": scene == null, "flat_paint": model.get_meta("paint", null), "extra_paint": extra_paint}
 	return e
 
 
@@ -550,6 +556,8 @@ func _place_car(car: DriftCar, e: Dictionary) -> void:
 		m.set_shader_parameter("paint_color", car.paint_color)
 	if e.get("flat_paint") != null:
 		(e.flat_paint as StandardMaterial3D).albedo_color = car.paint_color
+	for pm: BaseMaterial3D in e.get("extra_paint", []):
+		pm.albedo_color = car.paint_color
 	var label := e.label as Label3D
 	label.text = car.player_name
 	if e.get("stand_in", false):
