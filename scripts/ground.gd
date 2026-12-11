@@ -24,6 +24,17 @@ const CHUNK := 120
 var _chunks: Array[Node2D] = []
 var _overlay: Node2D
 var _terrain_src = null
+var _prop_cells: Array[Node2D] = []
+static var _prop_tex := {}
+const PROP_CELL := 200.0           # metres: scenery drawn in squares this big (off-screen ones skipped)
+
+
+class PropCell extends Node2D:
+	var ground
+	var ids := PackedInt32Array()
+
+	func _draw() -> void:
+		ground.draw_props(self, ids)
 
 
 class Piece extends Node2D:
@@ -44,6 +55,8 @@ func redraw_all() -> void:
 	queue_redraw()
 	for c in _chunks:
 		c.queue_redraw()
+	for c in _prop_cells:
+		c.queue_redraw()
 	if _overlay:
 		_overlay.queue_redraw()
 
@@ -55,6 +68,9 @@ func _rebuild_pieces() -> void:
 	if _overlay:
 		_overlay.queue_free()
 		_overlay = null
+	for c in _prop_cells:
+		c.queue_free()
+	_prop_cells.clear()
 	if track == null or track.sample_count() < 3:
 		return
 	var n := track.sample_count()
@@ -69,6 +85,67 @@ func _rebuild_pieces() -> void:
 	_overlay.ground = self
 	_overlay.overlay = true
 	add_child(_overlay)
+	_rebuild_props()
+
+
+## Trees, bushes and rocks (TrackProps: the same spots as in the 3D view), each a picture of its
+## 3D model taken from straight above, with a soft shadow away from the sun.
+func _rebuild_props() -> void:
+	for c in _prop_cells:
+		c.queue_free()
+	_prop_cells.clear()
+	var P := TrackProps.for_track(track)
+	var info := TrackProps.info()
+	if P.pos.is_empty():
+		return
+	var cells := {}
+	for id in P.pos.size():
+		var p: Vector2 = P.pos[id]
+		var key := Vector2i(floori(p.x / PROP_CELL), floori(p.y / PROP_CELL))
+		if not cells.has(key):
+			cells[key] = []
+		cells[key].append(id)
+	for key in cells:
+		var ids: Array = cells[key]
+		# low things first, so tree tops cover the bushes under them
+		ids.sort_custom(func(a: int, b: int) -> bool:
+			return float(info[P.kinds[P.kind[a]]].height) * P.scale[a] < float(info[P.kinds[P.kind[b]]].height) * P.scale[b])
+		var c := PropCell.new()
+		c.ground = self
+		c.ids = PackedInt32Array(ids)
+		add_child(c)
+		_prop_cells.append(c)
+
+
+static func _prop_texture(kind: String) -> Texture2D:
+	if not _prop_tex.has(kind):
+		var p := "res://assets/props2d/%s.png" % kind
+		_prop_tex[kind] = load(p) if ResourceLoader.exists(p) else null
+	return _prop_tex[kind]
+
+
+func draw_props(ci: CanvasItem, ids: PackedInt32Array) -> void:
+	if track == null:
+		return
+	var P := TrackProps.for_track(track)
+	var info := TrackProps.info()
+	var sun := Vector2(-DriftCar.SUN.x, -DriftCar.SUN.y).normalized()     # shadows fall away from the sun
+	for pass_i in 2:
+		var col := Color(0, 0, 0, 0.3) if pass_i == 0 else Color.WHITE
+		for id in ids:
+			var kind: String = P.kinds[P.kind[id]]
+			var tex := _prop_texture(kind)
+			if tex == null:
+				continue
+			var s: float = P.scale[id]
+			var size := float(info[kind].size) * s * M
+			var pos: Vector2 = P.pos[id] * M
+			if pass_i == 0:
+				pos += sun * float(info[kind].height) * s * 0.35 * M
+			# the 3D view turns a prop by rot about the vertical: the same turn seen from above
+			ci.draw_set_transform(pos, -P.rot[id], Vector2.ONE)
+			ci.draw_texture_rect(tex, Rect2(-size * 0.5, -size * 0.5, size, size), false, col)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 ## A four-cornered piece as two triangles: never fails, even where the inside
