@@ -33,6 +33,7 @@ static var _model_cache := {}
 const LIFT := 0.12                  ## the road's surface above the track's height
 const VERGE := 3.5                  ## grass verge each side: from the road edge down to the ground
 const PROPS_SCENE := "res://assets/models/props/props.gltf"
+const MAX_SPIN_STEP := 0.3          ## radians a wheel may turn per frame (more strobes)
 var _grass: StandardMaterial3D
 var _tg := {}                       # the terrain mesh's fine height grid (for ground heights)
 var _flat_y := 0.0                  # the flat field's height (under / around everything)
@@ -327,7 +328,8 @@ func _sync_cars() -> void:
 		var car := c as DriftCar
 		seen[car] = true
 		var e: Dictionary = _cars.get(car, {})
-		if e.is_empty() or e.body_id != car.body_id:
+		# (a stand-in car is swapped for the real model once CarModels has it)
+		if e.is_empty() or e.body_id != car.body_id or (e.get("stand_in", false) and CarModels.scene(car.body_id) != null):
 			if not e.is_empty():
 				for ps in e.smoke:
 					(ps as Node).queue_free()
@@ -345,25 +347,63 @@ func _sync_cars() -> void:
 
 ## A car's 3D model file: model.glb, or model.gltf (+ its .bin and textures).
 static func model_path(body: String) -> String:
-	for ext: String in ["glb", "gltf"]:
-		var p := MODELS_DIR + body + "/model." + ext
-		if ResourceLoader.exists(p):
-			return p
-	return ""
+	return CarModels.path_for(body)
 
 
-static func _model_scene(body: String) -> PackedScene:
-	if not _model_cache.has(body):
-		var p := model_path(body)
-		_model_cache[body] = load(p if p != "" else MODELS_DIR + "gt/model.glb")
-	return _model_cache[body]
+## A plain car in the player's paint, while the real model is still downloading (CarModels).
+static func _stand_in() -> Node3D:
+	var root := Node3D.new()
+	var paint := StandardMaterial3D.new()
+	paint.roughness = 0.35
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.08, 0.09, 0.11)
+	dark.roughness = 0.6
+	var parts := [["Body", Vector3(1.78, 0.62, 4.4), Vector3(0, 0.62, 0), paint],
+		["Cabin", Vector3(1.5, 0.5, 2.1), Vector3(0, 1.15, -0.25), dark]]
+	for p in parts:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = p[1]
+		mi.mesh = bm
+		mi.name = p[0]
+		mi.position = p[2]
+		mi.material_override = p[3]
+		root.add_child(mi)
+	for w in [["FL", 1.0, 1.0], ["FR", -1.0, 1.0], ["RL", 1.0, -1.0], ["RR", -1.0, -1.0]]:
+		var mi := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.33
+		cm.bottom_radius = 0.33
+		cm.height = 0.26
+		mi.mesh = cm
+		mi.name = "Wheel_" + w[0]
+		mi.position = Vector3(0.8 * w[1], 0.33, 1.35 * w[2])
+		mi.rotation = Vector3(0, 0, PI / 2)
+		mi.material_override = dark
+		root.add_child(mi)
+	root.set_meta("paint", paint)
+	return root
+
+
+static var _paint_two_sided: Shader
+
+
+## The car paint shader, or a copy of it that draws both sides of every face.
+static func _paint_shader(two_sided: bool) -> Shader:
+	if not two_sided:
+		return PAINT_SHADER
+	if _paint_two_sided == null:
+		_paint_two_sided = Shader.new()
+		_paint_two_sided.code = PAINT_SHADER.code.replace("shader_type spatial;", "shader_type spatial;\nrender_mode cull_disabled;")
+	return _paint_two_sided
 
 
 func _make_car(car: DriftCar) -> Dictionary:
 	var body := car.body_id if model_path(car.body_id) != "" else "gt"
 	var root := Node3D.new()
 	add_child(root)
-	var model := _model_scene(body).instantiate() as Node3D
+	var scene := CarModels.scene(body)
+	var model: Node3D = scene.instantiate() as Node3D if scene else _stand_in()
 	root.add_child(model)
 	var info := {}
 	var jp := MODELS_DIR + body + "/model.json"
@@ -375,6 +415,8 @@ func _make_car(car: DriftCar) -> Dictionary:
 	# older models (the GT) share one texture between body and wheels; the converted ones have
 	# a texture per part, and only the body's is painted
 	var single_texture := bool(info.get("single_texture", body == "gt"))
+	# a few models have faces pointing inwards (seen from outside they'd be missing): both sides
+	var two_sided := bool(info.get("double_sided", false))
 	var mats: Array[ShaderMaterial] = []
 	for n in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
@@ -385,7 +427,7 @@ func _make_car(car: DriftCar) -> Dictionary:
 					and (not mi.name.begins_with("Wheel_") or single_texture):
 				var bm := sm as BaseMaterial3D
 				var shm := ShaderMaterial.new()
-				shm.shader = PAINT_SHADER
+				shm.shader = _paint_shader(two_sided)
 				shm.set_shader_parameter("albedo_tex", bm.albedo_texture)
 				shm.set_shader_parameter("rm_tex", bm.roughness_texture)
 				shm.set_shader_parameter("has_rm", 1.0 if bm.roughness_texture else 0.0)
@@ -395,8 +437,23 @@ func _make_car(car: DriftCar) -> Dictionary:
 				shm.set_shader_parameter("paint_luma", float(info.get("paint_luma", 0.5)))
 				mi.set_surface_override_material(s, shm)
 				mats.append(shm)
+			elif two_sided and sm is BaseMaterial3D:
+				var dm := (sm as BaseMaterial3D).duplicate() as BaseMaterial3D
+				dm.cull_mode = BaseMaterial3D.CULL_DISABLED
+				mi.set_surface_override_material(s, dm)
 		if mi.name.begins_with("Wheel_"):
-			wheels[String(mi.name).substr(6)] = {"node": mi, "base": mi.transform}
+			var key := String(mi.name).substr(6)
+			if not wheels.has(key):
+				wheels[key] = {}
+			wheels[key].node = mi
+			wheels[key].base = mi.transform
+		elif mi.name.begins_with("Brake_"):
+			# brake callipers: turn with the wheel's steering, never spin (tools/fix_wheels.py)
+			var key := String(mi.name).substr(6)
+			if not wheels.has(key):
+				wheels[key] = {}
+			wheels[key].brake = mi
+			wheels[key].brake_base = mi.transform
 		else:
 			parts.append(mi)
 	var label := Label3D.new()
@@ -415,7 +472,8 @@ func _make_car(car: DriftCar) -> Dictionary:
 			add_child(ps)                   # world space: puffs stay where they were made
 			smoke.append(ps)
 	var e := {"smoke": smoke, "root": root, "model": model, "parts": parts, "part_base": parts.map(func(p): return p.transform),
-		"wheels": wheels, "spin": 0.0, "hint": -1, "body_id": car.body_id, "label": label, "mats": mats}
+		"wheels": wheels, "spin": 0.0, "hint": -1, "body_id": car.body_id, "label": label, "mats": mats,
+		"stand_in": scene == null, "flat_paint": model.get_meta("paint", null)}
 	return e
 
 
@@ -451,10 +509,19 @@ func _place_car(car: DriftCar, e: Dictionary) -> void:
 	# wheels: front ones steer, all roll
 	var dt := get_process_delta_time()
 	var v_long := car.velocity.dot(car.forward())
-	e.spin = fmod(float(e.spin) + v_long / maxf(car.wheel_radius, 0.2) * dt, TAU)
+	# A wheel turning more than a few spokes' worth between frames strobes (it looks like it wobbles,
+	# stops or runs backwards): above that it turns at the fastest rate that still reads as spinning.
+	var step := v_long / maxf(car.wheel_radius, 0.2) * dt
+	step = clampf(step, -MAX_SPIN_STEP, MAX_SPIN_STEP)
+	e.spin = fmod(float(e.spin) + step, TAU)
 	for key in e.wheels:
 		var w: Dictionary = e.wheels[key]
 		var steer := car.steer_angle if String(key).begins_with("F") else 0.0
+		if w.has("brake"):
+			var bb: Transform3D = w.brake_base
+			(w.brake as Node3D).transform = Transform3D(Basis(Vector3.UP, steer) * bb.basis, bb.origin)
+		if not w.has("node"):
+			continue
 		var base: Transform3D = w.base
 		(w.node as Node3D).transform = Transform3D(Basis(Vector3.UP, steer) * Basis(Vector3.RIGHT, e.spin) * base.basis, base.origin)
 	# tyre smoke at the rear wheels while sliding (same rule as the 2D view)
@@ -467,6 +534,8 @@ func _place_car(car: DriftCar, e: Dictionary) -> void:
 		ps.emitting = sliding
 	for m: ShaderMaterial in e.mats:
 		m.set_shader_parameter("paint_color", car.paint_color)
+	if e.get("flat_paint") != null:
+		(e.flat_paint as StandardMaterial3D).albedo_color = car.paint_color
 	var label := e.label as Label3D
 	label.text = car.player_name
 	label.modulate = car.paint_color.lightened(0.35)

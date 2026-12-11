@@ -21,6 +21,12 @@ if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid 
   echo "::error::Script errors while running the game (see above)"; exit 1
 fi
 $GODOT --headless --export-release "Web" "$WEB/index.html"
+# the 3d branch: its 3D car models are a separate file the game fetches in the background
+# (scripts/car_models.gd), so the game itself opens without waiting for them
+if grep -q 'name="WebCars"' export_presets.cfg; then
+  $GODOT --headless --export-pack "WebCars" "$WEB/cars.pck"
+  ls -la "$WEB/index.pck" "$WEB/cars.pck"
+fi
 # Browsers cache GitHub Pages files for ~10 min: version the game data so a refresh gets the new one
 sed -i "s/\"executable\":\"index\",/\"executable\":\"index\",\"mainPack\":\"index.pck?v=$BUILD_NO\",/" "$WEB/index.html"
 grep -o '"mainPack":"[^"]*"' "$WEB/index.html"
