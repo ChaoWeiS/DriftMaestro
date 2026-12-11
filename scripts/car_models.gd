@@ -108,17 +108,26 @@ func _fetch() -> void:
 		if f.begins_with("cars-") and f.ends_with(".pck"):
 			DirAccess.remove_absolute("user://" + f)
 	_http = HTTPRequest.new()
-	_http.download_file = cached
+	# into memory, then written out and closed here (a download_file isn't always finished and
+	# closed when the request says it's done, and then it won't open)
+	_http.download_chunk_size = 1 << 20
 	_http.use_threads = true
 	# GitHub Pages sends it gzipped and the browser has already unpacked it: Godot unpacking it
 	# again fails (RESULT_BODY_DECOMPRESS_FAILED)
 	_http.accept_gzip = false
 	add_child(_http)
-	_http.request_completed.connect(func(result: int, code: int, _h, _b) -> void:
+	_http.request_completed.connect(func(result: int, code: int, _h, body: PackedByteArray) -> void:
 		_http.queue_free()
 		_http = null
-		if result == HTTPRequest.RESULT_SUCCESS and code == 200 and _mount(cached):
-			return
+		if result == HTTPRequest.RESULT_SUCCESS and code == 200 and body.size() > 0:
+			var f := FileAccess.open(cached, FileAccess.WRITE)
+			if f:
+				f.store_buffer(body)
+				f.close()
+				if _mount(cached):
+					return
+			else:
+				status = "couldn't save the download (%d)" % FileAccess.get_open_error()
 		push_warning("car models: download failed (%d / %d)" % [result, code])
 		status = "download failed (%d/%d)" % [result, code]
 		DirAccess.remove_absolute(cached)
@@ -137,8 +146,10 @@ func _fetch() -> void:
 
 
 func _mount(file: String) -> bool:
-	if not ProjectSettings.load_resource_pack(file, false):
-		status = "couldn't open the download"
+	# replace: the game's own file may still list these names (without the models in them)
+	if not ProjectSettings.load_resource_pack(file, true):
+		status = "couldn't open the download (%d bytes)" % (FileAccess.get_file_as_bytes(file).size() if FileAccess.file_exists(file) else -1)
+		push_warning("car models: " + status)
 		return false
 	pack_loaded = true
 	progress = 1.0
