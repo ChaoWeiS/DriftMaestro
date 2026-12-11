@@ -10,8 +10,9 @@ Makes
   assets/models/props/props.gltf (+ .bin)              every kind as <kind>_near and <kind>_far meshes,
                                                       in metres, base at y = 0, centred on its trunk/middle,
                                                       coloured per face from the full model (no textures)
-  assets/props2d/<kind>.png                           a top-down picture of each kind, lit by the 2D sun
-  assets/props2d/props.json                           per kind: picture size in metres, height
+  assets/props2d/<kind>.png, <kind>_shadow.png        top-down pictures of each kind at 8 headings (a strip),
+                                                      lit by the 2D sun, and its shadow on the ground
+  assets/props2d/props.json                           per kind: width, height, frames, picture rects (metres)
 """
 import bpy, bmesh, json, math, os, sys
 import mathutils
@@ -267,13 +268,25 @@ def export(keep):
                               export_materials='EXPORT', export_apply=True)
 
 
+FRAMES = 8                # each prop pictured turned to 8 headings (placements use only these)
+SUN = (-0.5, -0.42, 0.76)  # car.gd SUN: 2D axes (x right, y down), z up
+SHADOW_ALPHA = 140         # darkest shadow, as the cars' drop shadows (assets/sprites/cars/*/shadow.png)
+BODY_PX, SHADOW_PX = 20, 8 # pixels per metre
+
+
 def top_down(full, heights):
-    """A picture of each kind from straight above, lit by the 2D view's sun, transparent around."""
+    """Pictures from straight above for the top-down view. Each kind is turned to each of FRAMES
+    headings first and then lit by the one sun, so the lit side and the shadow always face the
+    same way on screen. Two strips per kind: the prop itself (<kind>.png) and its shadow on the
+    ground (<kind>_shadow.png, drawn under everything)."""
+    from PIL import ImageFilter
     sc = bpy.context.scene
     for o in sc.objects:
         o.hide_render = True
-    engines = [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items]
-    sc.render.engine = 'BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in engines else 'BLENDER_EEVEE'
+    sc.render.engine = 'CYCLES'
+    sc.cycles.device = 'CPU'
+    sc.cycles.use_denoising = False
+    sc.render.use_persistent_data = True
     sc.render.film_transparent = True
     sc.view_settings.view_transform = 'Standard'
     w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True
@@ -282,37 +295,81 @@ def top_down(full, heights):
     sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN'))
     sc.collection.objects.link(sun)
     sun.data.energy = 3.2
-    # car.gd SUN (-0.5, -0.42, 0.76) is in 2D axes (y down): Blender y = -2D y
-    d = mathutils.Vector((-0.5, 0.42, 0.76)).normalized()
-    sun.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
+    sun.data.angle = math.radians(4.0)
+    to_sun = mathutils.Vector((SUN[0], -SUN[1], SUN[2])).normalized()     # Blender y = -2D y
+    sun.rotation_euler = (-to_sun).to_track_quat('-Z', 'Y').to_euler()
+    bpy.ops.mesh.primitive_plane_add(size=400)
+    ground = bpy.context.active_object
+    ground.is_shadow_catcher = True
     cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
     sc.collection.objects.link(cam)
     sc.camera = cam
     cam.data.type = 'ORTHO'
+    cam.rotation_euler = (0, 0, 0)          # looking down, image up = +y (2D up)
+    # a shadow lands this far from the point above it, per metre of height (in 2D axes)
+    lean = (-SUN[0] / SUN[2], -SUN[1] / SUN[2])
+
+    def shoot(rect, px_per_m, path):
+        """Render the 2D-axes rect [x, y, w, h] (metres, y down) to path."""
+        x, y, rw, rh = rect
+        px_w = max(8, int(round(rw * px_per_m))); px_h = max(8, int(round(rh * px_per_m)))
+        sc.render.resolution_x, sc.render.resolution_y = px_w, px_h
+        cam.data.ortho_scale = max(rw, rh)
+        cam.location = (x + rw / 2, -(y + rh / 2), 60.0)
+        sc.render.filepath = path
+        bpy.ops.render.render(write_still=True)
+        return Image.open(path).convert('RGBA')
+
     info = {}
-    sc.eevee.taa_render_samples = 16
+    tmp = '/tmp/build_props_frame.png'
     for kind, o in full.items():
         o.hide_render = False
+        o.rotation_mode = 'XYZ'             # imported glTF objects turn by quaternion otherwise
         vs = [o.matrix_world @ v.co for v in o.data.vertices]
-        ext = max(max(abs(v.x) for v in vs), max(abs(v.y) for v in vs)) * 2.0 * 1.04
-        px = max(48, min(320, int(ext * PX_PER_M)))
-        sc.render.resolution_x = sc.render.resolution_y = px
-        cam.data.ortho_scale = ext
-        cam.location = (0, 0, heights[kind] + 10.0)
-        cam.rotation_euler = (0, 0, 0)          # looking down, image up = +y (2D up)
-        sc.render.filepath = os.path.join(OUT2D, kind + '.png')
-        bpy.ops.render.render(write_still=True)
-        if kind in FOLIAGE:
-            # the same tint as the 3D models' leaves (pixels are sRGB here: tint^(1/2.2))
-            im = Image.open(sc.render.filepath).convert('RGBA')
-            r, g, b, a = im.split()
-            r, g, b = [ch.point(lambda v, f=f: min(255, int(v * f ** (1 / 2.2)))) for ch, f in zip((r, g, b), FOLIAGE_TINT)]
-            Image.merge('RGBA', (r, g, b, a)).save(sc.render.filepath)
+        r = max(math.hypot(v.x, v.y) for v in vs) * 1.03    # any heading fits in this circle
+        top = max(v.z for v in vs)
+        body = [-r, -r, 2 * r, 2 * r]
+        sx, sy = lean[0] * top, lean[1] * top
+        shadow = [-r + min(0, sx), -r + min(0, sy), 2 * r + abs(sx), 2 * r + abs(sy)]
+        big = max(body[2], body[3])
+        bpx = min(BODY_PX, 240 / big)                       # keep pictures a sensible size
+        spx = min(SHADOW_PX, 160 / max(shadow[2], shadow[3]))
+        bodies, shadows = [], []
+        for f in range(FRAMES):
+            o.rotation_euler = (0, 0, f * 2 * math.pi / FRAMES)
+            # the prop itself: lit, self-shadowed, no ground
+            ground.hide_render = True
+            o.visible_camera = True
+            sc.cycles.samples = 24
+            bodies.append(shoot(body, bpx, tmp))
+            # its shadow: the ground catches it, the prop itself unseen
+            ground.hide_render = False
+            o.visible_camera = False
+            sc.cycles.samples = 12
+            im = shoot(shadow, spx, tmp)
+            a = im.split()[3].filter(ImageFilter.GaussianBlur(1.2))
+            a = a.point(lambda v: min(255, int(v * SHADOW_ALPHA / 255 * 1.25)))
+            sh = Image.new('RGBA', im.size, (0, 0, 0, 0)); sh.putalpha(a)
+            shadows.append(sh)
+        o.rotation_euler = (0, 0, 0)
+        o.visible_camera = True
         o.hide_render = True
-        info[kind] = {'size': round(ext, 3), 'height': heights[kind]}
+        for frames, suffix in ((bodies, ''), (shadows, '_shadow')):
+            fw, fh = frames[0].size
+            strip = Image.new('RGBA', (fw * FRAMES, fh), (0, 0, 0, 0))
+            for k, im in enumerate(frames):
+                strip.paste(im, (k * fw, 0))
+            if suffix == '' and kind in FOLIAGE:
+                # the same tint as the 3D models' leaves (pixels are sRGB here: tint^(1/2.2))
+                rr, gg, bb, aa = strip.split()
+                rr, gg, bb = [ch.point(lambda v, f=f: min(255, int(v * f ** (1 / 2.2)))) for ch, f in zip((rr, gg, bb), FOLIAGE_TINT)]
+                strip = Image.merge('RGBA', (rr, gg, bb, aa))
+            strip.save(os.path.join(OUT2D, kind + suffix + '.png'))
+        info[kind] = {'size': round(2 * r, 3), 'height': heights[kind], 'frames': FRAMES,
+                      'body': [round(v, 3) for v in body], 'shadow': [round(v, 3) for v in shadow]}
+        print('pictured', kind, flush=True)
     with open(os.path.join(OUT2D, 'props.json'), 'w') as f:
         json.dump(info, f, indent=1)
-    print(json.dumps(info))
 
 
 keep, full, heights = build()
