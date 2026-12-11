@@ -52,7 +52,7 @@ offset_top = -84.0
 offset_right = 1600.0
 offset_bottom = -20.0
 grow_vertical = 0
-text = "Keyboard test: F1 (WASD + Space), F2 (arrows + Enter)   ·   F5 start/stop race   ·   [ ] change track   ·   Esc menu\nMouse: scroll to zoom, drag to look around, double-click or double-tap to follow the cars again   ·   Tab show / hide this"
+text = "Keyboard test: F1 (WASD + Space), F2 (arrows + Enter)   ·   F5 start/stop race   ·   [ ] change track   ·   Esc menu\nMouse: scroll to zoom, drag to look around, double-click or double-tap to follow the cars again   ·   ← → or PgUp PgDn: TV view while racing   ·   Tab show / hide this"
 label_settings = SubResource("HintText")
 
 [node name="NetHost" type="Node" parent="."]
