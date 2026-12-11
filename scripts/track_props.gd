@@ -8,6 +8,7 @@ extends RefCounted
 const INFO_PATH := "res://assets/props2d/props.json"
 const ROCKS := ["rock1", "rock2", "rock3", "rock4", "rock5", "rock6", "rock7", "rock8", "rock9", "rock10", "rock11", "rock12"]
 const TREES := ["pine", "oak", "bare"]
+const FRAMES := 8                   ## headings a prop is placed at (tools/build_props.py FRAMES)
 
 ## Per scenery style: which trees and small things, how far apart, how far from the road they go
 ## (metres past the clear zone) and how patchy (0 = even cover, 1 = clumps with open fields between).
@@ -133,7 +134,8 @@ static func _place(t: Track) -> Dictionary:
 					var s := rng.randf_range(float(rr[0]), float(rr[1]))
 					var along := rng.randf_range(-0.5, 0.5) * gap
 					var p := t.pts[i] + t.normals[i] * side * off + Vector2(-t.normals[i].y, t.normals[i].x) * along
-					var rot := rng.randf() * TAU
+					# one of the headings the top-down pictures were taken at (lit after turning)
+					var rot := float(rng.randi_range(0, FRAMES - 1)) * TAU / FRAMES
 					var roll := rng.randf()
 					off += gap * rng.randf_range(0.7, 1.3)
 					# patches: thick in places, open in others; thinner further from the road

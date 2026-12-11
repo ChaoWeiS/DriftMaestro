@@ -33,9 +33,10 @@ class PropCell extends Node2D:
 	var ground
 	var props := {}                   # the placement these ids index (not the track's latest)
 	var ids := PackedInt32Array()
+	var shadows := false              # this square's shadows (under every prop) or the props
 
 	func _draw() -> void:
-		ground.draw_props(self, props, ids)
+		ground.draw_props(self, props, ids, shadows)
 
 
 class Piece extends Node2D:
@@ -90,8 +91,9 @@ func _rebuild_pieces() -> void:
 	_rebuild_props()
 
 
-## Trees, bushes and rocks (TrackProps: the same spots as in the 3D view), each a picture of its
-## 3D model taken from straight above, with a soft shadow away from the sun.
+## Trees, bushes and rocks (TrackProps: the same spots as in the 3D view). Each is a picture of its
+## 3D model from straight above, taken at its heading and then lit by the sun, so every lit side and
+## shadow faces the same way as the cars' (car.gd SUN). Shadows go in a layer under all the props.
 func _rebuild_props() -> void:
 	for c in _prop_cells:
 		c.visible = false
@@ -108,45 +110,43 @@ func _rebuild_props() -> void:
 		if not cells.has(key):
 			cells[key] = []
 		cells[key].append(id)
-	for key in cells:
-		var ids: Array = cells[key]
-		# low things first, so tree tops cover the bushes under them
-		ids.sort_custom(func(a: int, b: int) -> bool:
-			return float(info[P.kinds[P.kind[a]]].height) * P.scale[a] < float(info[P.kinds[P.kind[b]]].height) * P.scale[b])
-		var c := PropCell.new()
-		c.ground = self
-		c.props = P
-		c.ids = PackedInt32Array(ids)
-		add_child(c)
-		_prop_cells.append(c)
+	for shadows in [true, false]:
+		for key in cells:
+			var ids: Array = cells[key]
+			# low things first, so tree tops cover the bushes under them
+			ids.sort_custom(func(a: int, b: int) -> bool:
+				return float(info[P.kinds[P.kind[a]]].height) * P.scale[a] < float(info[P.kinds[P.kind[b]]].height) * P.scale[b])
+			var c := PropCell.new()
+			c.ground = self
+			c.props = P
+			c.shadows = shadows
+			c.ids = PackedInt32Array(ids)
+			add_child(c)
+			_prop_cells.append(c)
 
 
-static func _prop_texture(kind: String) -> Texture2D:
-	if not _prop_tex.has(kind):
-		var p := "res://assets/props2d/%s.png" % kind
-		_prop_tex[kind] = load(p) if ResourceLoader.exists(p) else null
-	return _prop_tex[kind]
+static func _prop_texture(name: String) -> Texture2D:
+	if not _prop_tex.has(name):
+		var p := "res://assets/props2d/%s.png" % name
+		_prop_tex[name] = load(p) if ResourceLoader.exists(p) else null
+	return _prop_tex[name]
 
 
-func draw_props(ci: CanvasItem, P: Dictionary, ids: PackedInt32Array) -> void:
+func draw_props(ci: CanvasItem, P: Dictionary, ids: PackedInt32Array, shadows: bool) -> void:
 	var info := TrackProps.info()
-	var sun := Vector2(-DriftCar.SUN.x, -DriftCar.SUN.y).normalized()     # shadows fall away from the sun
-	for pass_i in 2:
-		var col := Color(0, 0, 0, 0.3) if pass_i == 0 else Color.WHITE
-		for id in ids:
-			var kind: String = P.kinds[P.kind[id]]
-			var tex := _prop_texture(kind)
-			if tex == null:
-				continue
-			var s: float = P.scale[id]
-			var size := float(info[kind].size) * s * M
-			var pos: Vector2 = P.pos[id] * M
-			if pass_i == 0:
-				pos += sun * float(info[kind].height) * s * 0.35 * M
-			# the 3D view turns a prop by rot about the vertical: the same turn seen from above
-			ci.draw_set_transform(pos, -P.rot[id], Vector2.ONE)
-			ci.draw_texture_rect(tex, Rect2(-size * 0.5, -size * 0.5, size, size), false, col)
-	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	for id in ids:
+		var kind: String = P.kinds[P.kind[id]]
+		var tex := _prop_texture(kind + ("_shadow" if shadows else ""))
+		if tex == null:
+			continue
+		var d: Dictionary = info[kind]
+		var frames := int(d.get("frames", 1))
+		var frame := posmod(int(round(P.rot[id] / TAU * frames)), frames)
+		var r: Array = d.shadow if shadows else d.body
+		var s: float = P.scale[id]
+		var fw := tex.get_width() / float(frames)
+		var dst := Rect2((P.pos[id] + Vector2(r[0], r[1]) * s) * M, Vector2(r[2], r[3]) * s * M)
+		ci.draw_texture_rect_region(tex, dst, Rect2(frame * fw, 0, fw, tex.get_height()))
 
 
 ## A four-cornered piece as two triangles: never fails, even where the inside
