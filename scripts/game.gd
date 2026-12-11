@@ -68,6 +68,7 @@ var _results: HBoxContainer             # single player: buttons after a race
 
 
 func _ready() -> void:
+	add_child(Fullscreen.new())        # full-screen button and F key
 	_build_controls()
 	reload_track_list()
 	if not track_files.is_empty():
