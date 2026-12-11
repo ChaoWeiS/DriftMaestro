@@ -94,6 +94,14 @@ func _ready() -> void:
 			get_tree().create_timer(float(OS.get_environment("DM_SHOT_AFTER")) if OS.has_environment("DM_SHOT_AFTER") else 4.0).timeout.connect(func():
 				if not OS.has_environment("DM_SHOT_MENU"):
 					$StartMenu.visible = false
+				if OS.has_environment("DM_SHOT_SIDE") and not players.is_empty():   # testing: car this far off the centreline
+					var car: DriftCar = players[players.keys()[0]].car
+					var pose := track.pose_at(track.start_dist() + 40.0)
+					car.position = (pose.origin + Vector2(pose.x.y, -pose.x.x) * float(OS.get_environment("DM_SHOT_SIDE"))) * DriftCar.METRE
+					car.rotation = pose.x.angle()
+					car.velocity = Vector2.ZERO
+					for k in 40:
+						await get_tree().process_frame
 				await get_tree().process_frame
 				await get_tree().process_frame
 				get_viewport().get_texture().get_image().save_png(file); get_tree().quit())

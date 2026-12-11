@@ -30,6 +30,14 @@ var _cockpit: Cockpit
 var _cars := {}                     # DriftCar -> {root, body, wheels, base, spin, hint, body_id, label}
 static var _model_cache := {}
 
+const LIFT := 0.12                  ## the road's surface above the track's height
+const VERGE := 3.5                  ## grass verge each side: from the road edge down to the ground
+const PROPS_SCENE := "res://assets/models/props/props.gltf"
+var _grass: StandardMaterial3D
+var _tg := {}                       # the terrain mesh's fine height grid (for ground heights)
+var _flat_y := 0.0                  # the flat field's height (under / around everything)
+static var _prop_meshes := {}       # "<kind>_near" / "<kind>_far" -> Mesh
+
 
 func setup(p_game: Node2D, p_cam2d: Camera2D) -> void:
 	game = p_game
@@ -174,6 +182,56 @@ func _follow_chase(dt: float) -> void:
 	camera.look_at(at + back * float(v[3]), Vector3.UP)
 
 
+## Height of whatever is under a point near sample i: road surface, verge slope or ground.
+func _surface_y(p: Vector2, i: int) -> float:
+	var road := (track.alt[i] if not track.alt.is_empty() else 0.0) + LIFT
+	var hw := track.width * 0.5
+	var lat := track.distance_from_centre(p, i)
+	if lat <= hw:
+		return road
+	var side := signf((p - track.pts[i]).dot(track.normals[i]))
+	var vw := _verge_width(track, i, side)
+	var y := _ground_y(p)
+	if vw > 0.3 and lat < hw + vw:
+		y = maxf(y, lerpf(road - 0.03, _verge_low(track, i), (lat - hw) / vw))
+	return y
+
+
+## The ground's height at a point (the terrain mesh, or the flat field).
+func _ground_y(p: Vector2) -> float:
+	if _tg.is_empty():
+		return _flat_y
+	var fc: float = _tg.fc
+	var fw: int = _tg.fw
+	var fh: int = _tg.fh
+	var gx := (p.x - float(_tg.x0)) / fc
+	var gy := (p.y - float(_tg.y0)) / fc
+	if gx < 0.0 or gy < 0.0 or gx > fw - 1 or gy > fh - 1:
+		return _flat_y
+	var hg: PackedFloat32Array = _tg.hgt
+	var ix := mini(int(gx), fw - 2); var iy := mini(int(gy), fh - 2)
+	var fx := gx - ix; var fy := gy - iy
+	var a := lerpf(hg[iy * fw + ix], hg[iy * fw + ix + 1], fx)
+	var b := lerpf(hg[(iy + 1) * fw + ix], hg[(iy + 1) * fw + ix + 1], fx)
+	return lerpf(a, b, fy)
+
+
+## How wide the verge is at sample i on one side: narrower on the inside of tight corners, so it
+## never folds over the road.
+func _verge_width(t: Track, i: int, side: float) -> float:
+	var c := t.curvature[i]
+	if c * side > 0.0:
+		return clampf(1.0 / absf(c) - t.width * 0.5 - 0.5, 0.0, VERGE)
+	return VERGE
+
+
+## The verge's outer edge height: tucked just under the ground there.
+func _verge_low(t: Track, i: int) -> float:
+	if t.terrain.is_empty():
+		return _flat_y - 0.03
+	return (t.alt[i] if not t.alt.is_empty() else 0.0) - 0.38
+
+
 func _height_at(p: Vector2, hint: int) -> float:
 	if track == null or track.alt.is_empty():
 		return 0.0
@@ -290,7 +348,12 @@ func _place_car(car: DriftCar, e: Dictionary) -> void:
 	var i := track.nearest(p2, hint, 60) if hint >= 0 else track.nearest(p2)
 	e.hint = i
 	var root := e.root as Node3D
-	var y := track.alt[i] if not track.alt.is_empty() else 0.0
+	var ya := track.alt[i] if not track.alt.is_empty() else 0.0
+	# wheels on whatever is under them: the road, the verge, the grass (eased, so a step is a bump)
+	var off := _surface_y(p2, i) - ya
+	var prev: float = e.get("yoff", off)
+	e.yoff = lerpf(prev, off, minf(1.0, get_process_delta_time() * 14.0))
+	var y := ya + float(e.yoff)
 	# slope along the car (uphill: nose up)
 	var nrm := track.normals[i]
 	var travel := Vector2(-nrm.y, nrm.x)
@@ -391,7 +454,19 @@ func _build_track(t: Track) -> void:
 		return
 	var segs := n - 1 if t.open else n
 	var hw := t.width * 0.5
-	var lift := 0.12                       # road above the ground; lines and kerbs above the road
+	var lift := LIFT                       # road above the ground; lines and kerbs above the road
+	_tg = {}
+	_grass = _make_grass()
+	var low := 1e9
+	for a in t.alt:
+		low = minf(low, a)
+	if t.alt.is_empty():
+		low = 0.0
+	if not t.terrain.is_empty():
+		low -= 40.0
+	_flat_y = low - 0.02
+	var verge := SurfaceTool.new()       # grass from the road edge down to the ground
+	verge.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	var road := SurfaceTool.new()
 	road.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -413,6 +488,17 @@ func _build_track(t: Track) -> void:
 				_v(t, j, s * (hw - 0.3), lift + 0.03), _v(t, i, s * (hw - 0.3), lift + 0.03), Color(0.92, 0.92, 0.92))
 			# the road's side, down into the ground (no floating slab when seen at an angle)
 			_quad(sides, _v(t, i, s * hw, lift), _v(t, j, s * hw, lift), _v(t, j, s * hw, -1.5), _v(t, i, s * hw, -1.5), Color(0.25, 0.26, 0.28))
+			# the verge: grass from just under the road edge sloping down to the ground, so the
+			# road doesn't stand on the grass like a slab (and a car leaving it rolls down, not off)
+			var vi := _verge_width(t, i, s)
+			var vj := _verge_width(t, j, s)
+			if vi > 0.3 and vj > 0.3:
+				var ei := _v(t, i, s * hw, lift - 0.03); var ej := _v(t, j, s * hw, lift - 0.03)
+				var oi := _v(t, i, s * (hw + vi), 0.0); var oj := _v(t, j, s * (hw + vj), 0.0)
+				oi.y = _verge_low(t, i); oj.y = _verge_low(t, j)
+				_quad(verge, ei, ej, oj, oi, Color.WHITE)
+				var dn := Vector3(0, -1.5, 0)
+				_quad(verge, oi, oj, oj + dn, oi + dn, Color.WHITE)        # skirt where the ground falls away
 		# kerbs on tight corners
 		if absf(t.curvature[i]) >= 1.0 / 70.0:
 			var col := Color(0.8, 0.12, 0.12) if (i / 2) % 2 == 0 else Color(0.95, 0.95, 0.95)
@@ -454,6 +540,9 @@ func _build_track(t: Track) -> void:
 	sm.roughness = 0.9
 	sm.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_add_mesh(sides, sm, false)
+	var vm := _grass.duplicate() as StandardMaterial3D
+	vm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_add_mesh(verge, vm, false)
 
 	# walls: concrete barriers, from below the ground up to 0.9 m above the road. Short gaps (the
 	# tip of a hairpin, a spot where two roads nearly touch) are bridged with a straight piece.
@@ -487,6 +576,7 @@ func _build_track(t: Track) -> void:
 		_add_mesh(wall, wm, true)
 
 	_build_ground(t)
+	_build_props(t)
 
 
 ## Where the wall runs on one side: a point per sample (null = no wall), with short gaps filled
@@ -526,24 +616,22 @@ func _wall_line(t: Track, ws: float) -> Array:
 	return line
 
 
-func _build_ground(t: Track) -> void:
+func _make_grass() -> StandardMaterial3D:
 	var grass := StandardMaterial3D.new()
 	grass.albedo_color = Color(0.26, 0.47, 0.24)
 	grass.albedo_texture = _grass_texture()
-	grass.uv1_scale = Vector3(1, 1, 1)
 	grass.uv1_world_triplanar = true
 	grass.uv1_triplanar = true
 	grass.uv1_scale = Vector3(0.05, 0.05, 0.05)
 	grass.roughness = 1.0
+	return grass
+
+
+func _build_ground(t: Track) -> void:
+	var grass := _grass
 	var b := t.bounds
-	var low := 1e9
-	for a in t.alt:
-		low = minf(low, a)
-	if t.alt.is_empty():
-		low = 0.0
 	if not t.terrain.is_empty():
 		_build_terrain(t, grass)
-		low -= 40.0
 	# a wide flat field under everything (the whole ground on a flat track)
 	var plane := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
@@ -551,7 +639,7 @@ func _build_ground(t: Track) -> void:
 	pm.size = Vector2(size, size)
 	plane.mesh = pm
 	plane.material_override = grass
-	plane.position = Vector3(b.get_center().x, low - 0.02, b.get_center().y)
+	plane.position = Vector3(b.get_center().x, _flat_y, b.get_center().y)
 	_world.add_child(plane)
 
 
@@ -651,6 +739,7 @@ func _build_terrain(t: Track, mat: Material) -> void:
 					for vv in [v0, v1, v1 + dn, v0, v1 + dn, v0 + dn]:
 						skirt.set_normal(Vector3.UP)
 						skirt.add_vertex(vv)
+	_tg = {"x0": x0, "y0": y0, "fc": fc, "fw": fw, "fh": fh, "hgt": hgt}
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
@@ -669,6 +758,94 @@ func _build_terrain(t: Track, mat: Material) -> void:
 	sk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_world.add_child(sk)
 	print("terrain: %d x %d fine grid, %d vertices, %d triangles" % [fw, fh, verts.size(), tris.size() / 3])
+
+
+# ------------------------------------------------------------------ scenery
+
+const PROP_CELL := 300.0            # metres: props drawn in batches per square this big
+const TREE_NEAR := 420.0            # full trees closer than this (to a batch), simple ones out to TREE_FAR
+const TREE_FAR := 2600.0
+const SMALL_NEAR := 220.0           # rocks and bushes: detailed / simple / gone
+const SMALL_FAR := 700.0
+
+
+static func _prop_mesh(name: String) -> Mesh:
+	if _prop_meshes.is_empty():
+		_prop_meshes["_"] = null
+		if ResourceLoader.exists(PROPS_SCENE):
+			var inst := (load(PROPS_SCENE) as PackedScene).instantiate()
+			for n in inst.find_children("*", "MeshInstance3D", true, false):
+				var mi := n as MeshInstance3D
+				var mesh := mi.mesh
+				for k in mesh.get_surface_count():
+					if mesh.surface_get_material(k) == null and mi.get_active_material(k) != null:
+						mesh.surface_set_material(k, mi.get_active_material(k))
+					var bm := mesh.surface_get_material(k) as BaseMaterial3D
+					if bm:
+						bm.vertex_color_use_as_albedo = true      # coloured per face (tools/build_props.py)
+				_prop_meshes[String(mi.name)] = mesh
+			inst.free()
+	return _prop_meshes.get(name)
+
+
+## Trees, bushes and rocks where TrackProps put them (the same spots as the top-down view), one
+## MultiMesh per kind per square, detailed up close and simple further away.
+func _build_props(t: Track) -> void:
+	var P := TrackProps.for_track(t)
+	if P.pos.is_empty():
+		return
+	var info := TrackProps.info()
+	# where each one stands: on the lowest ground under its base (no floating on a slope)
+	var xf: Array[Transform3D] = []
+	for id in P.pos.size():
+		var kind: String = P.kinds[P.kind[id]]
+		var tree := TrackProps.TREES.has(kind)
+		var p: Vector2 = P.pos[id]
+		var sc: float = P.scale[id]
+		var r := 0.6 * sc if tree else float(info[kind].size) * 0.3 * sc
+		var y := _ground_y(p)
+		for d: Vector2 in [Vector2(r, 0), Vector2(-r, 0), Vector2(0, r), Vector2(0, -r)]:
+			y = minf(y, _ground_y(p + d))
+		y -= (0.3 if tree else float(info[kind].height) * 0.12) * sc
+		xf.append(Transform3D(Basis(Vector3.UP, P.rot[id]).scaled(Vector3(sc, sc, sc)), Vector3(p.x, y, p.y)))
+	# batches per square and kind: detailed models near the camera, simple ones further out
+	var count := 0
+	for lod in 2:
+		var cell := PROP_CELL           # the same squares for both, so the swap is seamless
+		var groups := {}
+		for id in P.pos.size():
+			var p: Vector2 = P.pos[id]
+			var key := Vector3i(floori(p.x / cell), floori(p.y / cell), P.kind[id])
+			if not groups.has(key):
+				groups[key] = PackedInt32Array()
+			groups[key].append(id)
+		for key: Vector3i in groups:
+			var kind: String = P.kinds[key.z]
+			var mesh := _prop_mesh(kind + ("_near" if lod == 0 else "_far"))
+			if mesh == null:
+				continue
+			var ids: PackedInt32Array = groups[key]
+			var big := TrackProps.TREES.has(kind) or kind == "rockpile"
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = mesh
+			mm.instance_count = ids.size()
+			for k in ids.size():
+				mm.set_instance_transform(k, xf[ids[k]])
+			var mi := MultiMeshInstance3D.new()
+			mi.multimesh = mm
+			var near := TREE_NEAR if big else SMALL_NEAR
+			if lod == 0:
+				mi.visibility_range_end = near if _prop_mesh(kind + "_far") != null else SMALL_FAR * 0.6
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if big or kind == "boulder" \
+					else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			else:
+				mi.visibility_range_begin = near
+				mi.visibility_range_end = TREE_FAR if big else SMALL_FAR
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_world.add_child(mi)
+			count += 1
+	print("scenery 3D: %d props in %d batches" % [P.pos.size(), count])
 
 
 func _add_mesh(st: SurfaceTool, mat: Material, shadows: bool, smooth := false) -> void:
