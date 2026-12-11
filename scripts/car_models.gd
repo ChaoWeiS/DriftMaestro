@@ -13,6 +13,7 @@ signal models_ready
 const PACK := "cars.pck"
 const BODIES := ["gt", "ae86", "civic", "nsx", "r34", "gtr", "rx7"]
 const MODELS_DIR := "res://assets/models/cars/"
+const MARKER := "res://assets/models/cars/pack.txt"
 
 static var instance: CarModels
 static var pack_loaded := false
@@ -59,8 +60,10 @@ static func _threads() -> bool:
 
 
 ## Web build without the models in its own files: they come from cars.pck.
+## (The main file may still list the models' names without their contents, so ask for a file
+## that only comes with them.)
 static func _pack_needed() -> bool:
-	return OS.has_feature("web") and path_for("gt") == ""
+	return OS.has_feature("web") and not FileAccess.file_exists(MARKER)
 
 
 static func path_for(body: String) -> String:
