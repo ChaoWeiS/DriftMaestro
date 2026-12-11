@@ -284,10 +284,10 @@ func _send_map(id: String = "") -> void:
 		msg["terrain"] = t.terrain
 	if game.active_walls() > 0.0:
 		msg["wl"] = t.compact_walls(1)        # guardrail distances, left and right, per sent point
+		msg["wr"] = t.compact_walls(-1)
 	var props := packed_props(t)
 	if not props.is_empty():
 		msg["props"] = props                  # trees and rocks, drawn on the phones as on the TV
-		msg["wr"] = t.compact_walls(-1)
 	if id != "":
 		msg["id"] = id
 	_send(msg)
