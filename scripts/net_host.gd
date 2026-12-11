@@ -45,6 +45,7 @@ var _server_ver := "?"
 var _version_label: Label
 
 var _panel: PanelContainer
+var _panel_wanted := true
 var _qr: TextureRect
 var _title: Label
 var _info: Label
@@ -80,6 +81,7 @@ func _ready() -> void:
 ## Multiplayer chosen: connect to the server and show the QR panel.
 func start() -> void:
 	active = true
+	_panel_wanted = true
 	_panel.visible = true
 	_retry_in = 0.0
 	_attempts = 0
@@ -101,7 +103,7 @@ func stop() -> void:
 func _process(dt: float) -> void:
 	if not active:
 		return
-	_panel.visible = not (game.mode == "single" and game.solo_id != "")
+	_panel.visible = _panel_wanted and not (game.mode == "single" and game.solo_id != "")
 	_ws.poll()
 	var state := _ws.get_ready_state()
 
@@ -184,8 +186,8 @@ func _handle(text: String) -> void:
 		"in":
 			game.set_player_input(String(m.id), float(m.s), int(m.k) == 1, float(m.g), float(m.b), int(m.h) == 1)
 		"start":
-			# a driver pressed "Start race" on their phone (lobby or results only)
-			if game.mode == "multi" and game.players.has(String(m.id)) and _race_open():
+			# the race host (first to join, still here) pressed "Start race" (lobby or results only)
+			if game.mode == "multi" and String(m.id) == game.race_host(_net_ids) and _race_open():
 				game.start_race()
 		"join":
 			var id := String(m.id)
@@ -246,6 +248,7 @@ func _send_feedback() -> void:
 	for pid in game.standings():
 		positions[pid] = k
 		k += 1
+	var host: String = game.race_host(_net_ids) if game.mode == "multi" else ""
 	for id in _net_ids:
 		if not game.players.has(id):
 			continue
@@ -267,6 +270,9 @@ func _send_feedback() -> void:
 			"fin": p.finish_pos,
 			"rpm": roundi(car.rpm),
 			"hit": snappedf(car.take_impact(), 0.1),   # hardest hit since the last update (crash sound)
+			"host": 1 if id == host else 0,           # this driver has the Start button
+			"end": ceili(game.end_left) if game.end_left >= 0.0 else -1,   # race ends in (s)
+			"park": 1 if game.parked(id) else 0,
 			"og": 1 if car.on_grass else 0,
 			"gr": -1 if car.gear_label() == "R" else car.gear,
 		})
@@ -421,9 +427,11 @@ func _set_qr(png: PackedByteArray) -> void:
 
 
 ## Hide the join panel (e.g. during a race). Toggle with Tab.
-func _unhandled_input(event: InputEvent) -> void:
-	if active and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_TAB:
-		_panel.visible = not _panel.visible
+## The join panel (QR code): game.gd hides it while racing, Tab brings it back.
+func set_panel_shown(on: bool) -> void:
+	_panel_wanted = on
+	if _panel:
+		_panel.visible = on and active
 
 
 ## The track's trees and rocks (TrackProps) for the phones, 6 bytes each: x and y in half metres

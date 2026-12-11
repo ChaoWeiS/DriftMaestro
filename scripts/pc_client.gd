@@ -576,8 +576,8 @@ func _cycle_camera() -> void:
 func _start_race() -> void:
 	if _my_id != "" and _ws:
 		var st := int(_fb.get("st", 0))
-		if st == 0 or st == 3:
-			_ws.send_text('{"t":"start"}')          # same as a phone's Start race button
+		if (st == 0 or st == 3) and int(_fb.get("host", 0)) == 1:
+			_ws.send_text('{"t":"start"}')          # same as a phone's Start race button (race host only)
 
 
 func _leave() -> void:
@@ -607,17 +607,20 @@ func _update_hud(dt: float) -> void:
 	var lap := "%d / %d" % [int(_fb.get("lap", 1)), int(_fb.get("laps", 1))]
 	match st:
 		0:
-			_info.text = "Free driving   (%d driver%s)    Enter / Start: start the race" % [n, "" if n == 1 else "s"]
+			_info.text = "On the grid   (%d driver%s)    %s" % [n, "" if n == 1 else "s",
+				"Enter / Start: start the race" if int(_fb.get("host", 0)) == 1 else "waiting for the first driver to start"]
 			_center.text = ""
 		1:
 			_info.text = ""
 			var cd := int(ceil(float(_fb.get("cd", 0))))
 			_center.text = str(cd) if cd > 0 else "GO!"
 		2:
-			_info.text = "P%d / %d     Lap %s" % [int(_fb.get("pos", 1)), n, lap]
-			_center.text = ""
+			var fin2 := int(_fb.get("fin", 0))
+			_info.text = ("Finished %s" % Director.place(fin2)) if fin2 > 0 else "P%d / %d     Lap %s" % [int(_fb.get("pos", 1)), n, lap]
+			var end := int(_fb.get("end", -1))
+			_center.text = ("Race ends in %d" % end) if end >= 0 and fin2 == 0 else ""
 		3:
 			var fin := int(_fb.get("fin", 0))
 			_info.text = ""
 			_center.text = ("Finished P%d" % fin) if fin > 0 else "Race over"
-			_info.text = "Enter / Start: race again"
+			_info.text = "Enter / Start: race again" if int(_fb.get("host", 0)) == 1 else ""

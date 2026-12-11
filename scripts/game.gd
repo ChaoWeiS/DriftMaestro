@@ -25,15 +25,17 @@ const PALETTE := [
 	Color(0.95, 0.95, 0.95), Color(0.2, 0.2, 0.22),
 ]
 const COUNTDOWN_SECS := 3.0
-const FINISH_GRACE := 30.0          # others get this long once the winner is home
-const RESULTS_SECS := 12.0
+const END_SECS := 30.0              # the last ones get this long once only they're left (or stuck)
+const FINISH_DRIVE := 8.0           # after the line, drive on this long, then the car brakes to a stop
+const RESULTS_SECS := 25.0
 
 @onready var cars_root: Node2D = $Cars
 @onready var ground: Node2D = $Ground
 @onready var skid_layer: Node2D = $SkidLayer
 @onready var scores: Label = $HUD/Scores
 
-var players := {}   # id -> {car, name, idx, cp, laps, lap_start, best, finish_time, finish_pos}
+var players := {}   # id -> {car, name, idx, cp, laps, lap_start, best, finish_time, finish_pos, lap_times}
+                    # (in the order they joined: the first is the race host, with the Start button)
 var track: Track
 var track_files: Array[String] = []
 var track_index := 0
@@ -43,6 +45,17 @@ var state := State.LOBBY
 var state_time := 0.0               # seconds in the current state
 var race_time := 0.0
 var finishers: Array[String] = []
+var end_left := -1.0                # race-end countdown, seconds (-1: not started)
+var _stuck_time := 0.0              # how long every car still racing has been (nearly) standing
+var director := Director.new(self)  # the TV's spectator camera during a race
+var chrome_visible := true          # the join panel and the TV's buttons (hidden while racing; Tab)
+var _callout: Label                 # "Alice  1st!!"
+var _callout_t := 0.0
+var _shot_label: Label              # what the camera is showing
+var _end_label: Label               # "Race ends in 23"
+var _table: PanelContainer          # results
+var _table_box: CenterContainer     # keeps it in the middle of the screen
+var _options_btn: Button            # brings the buttons back mid-race (no Tab on a tablet)
 var mode := ""                      # "", "single" or "multi"
 var view3d: View3D
 var editing_now := false
@@ -242,9 +255,9 @@ func on_editor_closed(applied: bool) -> void:
 func _apply_mode_ui() -> void:
 	var in_game := mode != ""
 	scores.visible = in_game
-	_controls.visible = in_game
+	_controls.visible = in_game and (mode != "multi" or chrome_visible)
 	_center.visible = in_game
-	$HUD/Hint.visible = mode == "multi"
+	$HUD/Hint.visible = mode == "multi" and chrome_visible
 	for c in _multi_only:
 		c.visible = mode == "multi"
 	_results.visible = mode == "single" and state == State.RESULTS
@@ -299,8 +312,10 @@ func add_player(id: String, player_name: String, color: Variant = null) -> Drift
 	cars_root.add_child(car)
 	players[id] = {"car": car, "name": player_name, "idx": 0, "cp": 3, "laps": -1,
 			"lap_start": 0.0, "best": 0.0, "finish_time": 0.0, "finish_pos": 0}
+	players[id].lap_times = []
 	_place_on_grid(id, _free_slot())
-	if state == State.COUNTDOWN:
+	# multiplayer: everyone waits on the grid for the start (revving allowed, no driving off)
+	if state == State.COUNTDOWN or mode == "multi":
 		car.frozen = true
 	return car
 
@@ -349,7 +364,7 @@ func remove_player(id: String) -> void:
 
 
 func set_player_input(id: String, steer: float, touching: bool, throttle: float, brake: float, handbrake: bool) -> void:
-	if players.has(id):
+	if players.has(id) and not parked(id):
 		players[id].car.set_inputs(steer, touching, throttle, brake, handbrake)
 
 
@@ -386,13 +401,28 @@ func _place_on_grid(id: String, slot: int) -> void:
 	p.lap_start = race_time
 	p.finish_time = 0.0
 	p.finish_pos = 0
+	p.lap_times = []
 
 
+## Back on the grid: the last race's finishing order first (the winner on pole), then the rest in
+## the order they joined.
 func _place_all_on_grid() -> void:
-	var k := 0
+	var ids := players.keys()
+	var order := {}
+	for k in ids.size():
+		var fp: int = players[ids[k]].finish_pos
+		order[ids[k]] = (fp if fp > 0 else 1000) * 1000 + k
+	ids.sort_custom(func(a, b): return order[a] < order[b])
+	for k in ids.size():
+		_place_on_grid(ids[k], k)
+
+
+## The player who can start the race: the first to join who is still here (phones and PC drivers).
+func race_host(net_ids: Array) -> String:
 	for id in players:
-		_place_on_grid(id, k)
-		k += 1
+		if net_ids.has(id):
+			return id
+	return ""
 
 
 # ---------------------------------------------------------------- race flow
@@ -401,20 +431,46 @@ func start_race() -> void:
 		return
 	for c in skid_layer.get_children():
 		c.queue_free()
+	var from_grid := mode == "multi" and state == State.LOBBY
 	finishers.clear()
 	race_time = 0.0
-	# grid order: random for now
-	var ids := players.keys()
-	ids.shuffle()
-	for k in ids.size():
-		_place_on_grid(ids[k], k)
-		players[ids[k]].car.frozen = true
+	end_left = -1.0
+	_stuck_time = 0.0
+	director.reset()
+	if from_grid:
+		# everyone is already waiting on the grid: start from where they are
+		for id in players:
+			var car: DriftCar = players[id].car
+			_place_on_grid(id, _slot_of(car))
+			car.frozen = true
+	else:
+		_place_all_on_grid()
+		for p in players.values():
+			p.car.frozen = true
 	_set_state(State.COUNTDOWN)
 
 
+## Which grid box a car is sitting in (the nearest).
+func _slot_of(car: DriftCar) -> int:
+	var best := 0
+	var bd := INF
+	for k in 16:
+		var d := (track.grid_slot(k).origin * DriftCar.METRE).distance_to(car.position)
+		if d < bd:
+			bd = d
+			best = k
+	return best
+
+
 func to_lobby() -> void:
-	for p in players.values():
-		p.car.frozen = false
+	if mode == "multi":
+		if state != State.LOBBY:
+			_place_all_on_grid()
+		for p in players.values():
+			p.car.frozen = true          # wait on the grid for the next start
+	else:
+		for p in players.values():
+			p.car.frozen = false
 	_set_state(State.LOBBY)
 
 
@@ -422,13 +478,42 @@ func _set_state(s: State) -> void:
 	state = s
 	if s == State.COUNTDOWN:
 		$Camera.manual = false        # a race starting: back to following the cars
+	if mode == "multi":
+		# racing: just the race on the TV (Tab or the corner button brings the buttons back)
+		set_chrome(s == State.LOBBY)
+	if _table_box:
+		_table_box.visible = false
+	if s == State.RESULTS and mode == "multi":
+		_show_results()
 	state_time = 0.0
 	_update_controls()
 	race_state_changed.emit()
 
 
+## Past the line: drive on for a bit, then the car brakes itself to a stop and waits.
+func _park_finished() -> void:
+	if mode != "multi":
+		return
+	for id in players:
+		var p: Dictionary = players[id]
+		if p.finish_pos != 0 and race_time - p.finish_time > FINISH_DRIVE and not p.car.frozen:
+			p.car.set_inputs(0.0, false, 0.0, 1.0, false)
+			if p.car.speed < 0.4:
+				p.car.frozen = true
+
+
+## Done driving (parked after the finish): phone inputs are ignored.
+func parked(id: String) -> bool:
+	if not players.has(id):
+		return false
+	var p: Dictionary = players[id]
+	return mode == "multi" and p.finish_pos != 0 and race_time - p.finish_time > FINISH_DRIVE
+
+
 func _update_race(dt: float) -> void:
 	state_time += dt
+	if mode == "multi":
+		director.update(dt)
 	match state:
 		State.COUNTDOWN:
 			if state_time >= COUNTDOWN_SECS:
@@ -439,11 +524,23 @@ func _update_race(dt: float) -> void:
 				_set_state(State.RACE)
 		State.RACE:
 			race_time += dt
-			var everyone_done := true
+			var running := 0
+			var moving := false
 			for id in players:
 				if players[id].finish_pos == 0:
-					everyone_done = false
-			if everyone_done or (not finishers.is_empty() and race_time - players[finishers[0]].finish_time > FINISH_GRACE):
+					running += 1
+					if players[id].car.speed > 2.0:
+						moving = true
+			_stuck_time = 0.0 if moving else _stuck_time + dt
+			# everyone else is home and the last car(s) stopped moving: 30 s, then the race ends
+			# (also if the last one is still out two minutes after the one before it finished)
+			var last_in: float = players[finishers[-1]].finish_time if not finishers.is_empty() and players.has(finishers[-1]) else race_time
+			if end_left < 0.0 and not finishers.is_empty() and running > 0 \
+					and (_stuck_time > 3.0 or (running == 1 and race_time - last_in > 120.0)):
+				end_left = END_SECS
+			if end_left >= 0.0:
+				end_left = maxf(0.0, end_left - dt)
+			if running == 0 or end_left == 0.0:
 				if mode == "single" and players.has(solo_id):
 					var me: Dictionary = players[solo_id]
 					_last_records = Records.submit(track.name, me.best, me.finish_time, laps)
@@ -500,13 +597,12 @@ func _track_cars() -> void:
 			p.cp = 1
 			if p.laps >= 1:
 				var lap_time: float = race_time - p.lap_start
+				p.lap_times.append(lap_time)
 				if p.best == 0.0 or lap_time < p.best:
 					p.best = lap_time
 			p.lap_start = race_time
 			if p.laps >= laps:
-				finishers.append(id)
-				p.finish_pos = finishers.size()
-				p.finish_time = race_time
+				_finished(id, p)
 
 
 ## Point-to-point road: cross the start line, pass both checkpoints, reach the finish.
@@ -524,9 +620,17 @@ func _open_road_progress(id: String, p: Dictionary, idx: int) -> void:
 	elif p.cp == 3 and f >= 1.0:
 		p.laps = 1
 		p.best = race_time - p.lap_start
-		finishers.append(id)
-		p.finish_pos = finishers.size()
-		p.finish_time = race_time
+		p.lap_times = [p.best]
+		_finished(id, p)
+
+
+func _finished(id: String, p: Dictionary) -> void:
+	finishers.append(id)
+	p.finish_pos = finishers.size()
+	p.finish_time = race_time
+	if mode == "multi":
+		_callout.text = "%s  %s" % [p.name, Director.place(p.finish_pos)]
+		_callout_t = 4.0
 
 
 ## Distance from the centreline to the walls in use (0 = no walls).
@@ -610,6 +714,29 @@ func race_position(id: String) -> int:
 	return standings().find(id) + 1
 
 
+## Metres to the finish line for a car on its way there (INF when not racing).
+func metres_to_finish(id: String) -> float:
+	var p: Dictionary = players[id]
+	if state != State.RACE or p.finish_pos != 0 or track == null or p.laps < 0:
+		return INF
+	if track.open:
+		return (1.0 - track.progress(p.idx)) * (track.finish_dist() - track.start_dist())
+	return (laps - _progress(p, float(track.sample_count()))) * track.length
+
+
+## Metres along the road between two cars.
+func gap_metres(a: String, b: String) -> float:
+	var n := float(track.sample_count())
+	var span := (track.finish_dist() - track.start_dist()) if track.open else track.length
+	return absf(_progress(players[a], n) - _progress(players[b], n)) * span
+
+
+## Laps still to go for a driver ("final lap" = 1).
+func laps_left(id: String) -> int:
+	var p: Dictionary = players[id]
+	return laps - lap_display(id) + 1
+
+
 # ---------------------------------------------------------------- frame
 const MAX_STEP := 1.0 / 120.0
 
@@ -623,6 +750,7 @@ func _process(dt: float) -> void:
 	# fixed physics rate: no stepping/judder on 120-144 Hz screens.
 	dt = minf(dt, 0.1)
 	_read_keyboards(dt)
+	_park_finished()
 	var n := maxi(1, ceili(dt / MAX_STEP))
 	var h := dt / n
 	for i in n:
@@ -670,6 +798,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					add_player("kb2", KEYBOARD.kb2.name)
 			KEY_F5:
 				_on_start_pressed()
+			KEY_TAB:
+				set_chrome(not chrome_visible)
 			KEY_BRACKETLEFT:
 				next_track(-1)
 			KEY_BRACKETRIGHT:
@@ -815,12 +945,19 @@ func _update_hud() -> void:
 		State.RACE:
 			_center.text = "GO!" if race_time < 1.0 else ""
 		State.RESULTS:
-			var winner := ""
-			if not finishers.is_empty() and players.has(finishers[0]):
-				winner = "%s wins!" % players[finishers[0]].name
-			_center.text = winner
+			_center.text = ""            # the results table says it all
 		_:
 			_center.text = ""
+	# a driver over the line: "Alice  1st!!"
+	_callout_t = maxf(0.0, _callout_t - get_process_delta_time())
+	_callout.visible = _callout_t > 0.0 and state == State.RACE
+	_callout.modulate.a = clampf(_callout_t / 0.5, 0.0, 1.0)
+	_shot_label.text = director.caption() if state == State.RACE and not $Camera.manual else ""
+	_shot_label.visible = _shot_label.text != ""
+	_end_label.visible = state == State.RACE and end_left >= 0.0
+	if _end_label.visible:
+		_end_label.text = "Race ends in %d" % ceili(end_left)
+	_options_btn.visible = mode == "multi" and not chrome_visible and state != State.RESULTS
 
 
 func _update_single_hud() -> void:
@@ -925,6 +1062,34 @@ func _build_controls() -> void:
 	_center.add_theme_constant_override("outline_size", 24)
 	_center.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	hud.add_child(_center)
+	_callout = _big_label(96, 0.27)
+	hud.add_child(_callout)
+	_shot_label = _big_label(30, 0.06)
+	_shot_label.add_theme_constant_override("outline_size", 10)
+	hud.add_child(_shot_label)
+	_end_label = _big_label(44, 0.85)
+	_end_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
+	hud.add_child(_end_label)
+	_options_btn = Button.new()
+	_options_btn.text = "☰  Options"
+	_options_btn.focus_mode = Control.FOCUS_NONE
+	_options_btn.add_theme_font_size_override("font_size", 20)
+	_options_btn.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_options_btn.offset_left = 24
+	_options_btn.offset_top = -76
+	_options_btn.offset_bottom = -24
+	_options_btn.offset_right = 190
+	_options_btn.modulate.a = 0.75
+	_options_btn.visible = false
+	_options_btn.pressed.connect(func(): set_chrome(true))
+	hud.add_child(_options_btn)
+	_table_box = CenterContainer.new()
+	_table_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_table_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_table_box.visible = false
+	hud.add_child(_table_box)
+	_table = PanelContainer.new()
+	_table_box.add_child(_table)
 
 	_controls = HBoxContainer.new()
 	_controls.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -976,6 +1141,113 @@ func _build_controls() -> void:
 		b.add_theme_font_size_override("font_size", 26)
 		b.pressed.connect(item[1])
 		_results.add_child(b)
+
+
+## A centred line of big outlined text, `at` of the way down the screen.
+func _big_label(size: int, at: float) -> Label:
+	var l := Label.new()
+	l.anchor_left = 0.0
+	l.anchor_right = 1.0
+	l.anchor_top = at
+	l.anchor_bottom = at
+	l.offset_top = -size
+	l.offset_bottom = size
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_constant_override("outline_size", maxi(8, size / 5))
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.visible = false
+	return l
+
+
+## The join panel (QR code) and the TV's buttons: shown while waiting, hidden while racing.
+func set_chrome(on: bool) -> void:
+	chrome_visible = on
+	_controls.visible = mode != "" and (mode != "multi" or on)
+	$HUD/Hint.visible = mode == "multi" and on
+	$NetHost.set_panel_shown(on)
+
+
+# ---------------------------------------------------------------- results table
+## Everyone's result: place, time, every lap, best lap (theirs in green, the fastest of all in purple).
+func _show_results() -> void:
+	for c in _table.get_children():
+		c.queue_free()
+	var nlaps := 1
+	for id in players:
+		nlaps = maxi(nlaps, players[id].lap_times.size())
+	var fastest := INF
+	for id in players:
+		if players[id].best > 0.0:
+			fastest = minf(fastest, players[id].best)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.07, 0.09, 0.88)
+	sb.set_corner_radius_all(16)
+	sb.set_content_margin_all(28)
+	_table.add_theme_stylebox_override("panel", sb)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	_table.add_child(box)
+	var title := Label.new()
+	title.text = "%s  ·  results" % (track.name if track else "")
+	title.add_theme_font_size_override("font_size", 40)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var open := track != null and track.open
+	var grid := GridContainer.new()
+	grid.columns = 3 + (0 if open else nlaps + 1)
+	grid.add_theme_constant_override("h_separation", 34)
+	grid.add_theme_constant_override("v_separation", 10)
+	box.add_child(grid)
+	var head := ["", "Driver", "Time"]
+	if not open:
+		for k in nlaps:
+			head.append("Lap %d" % (k + 1))
+		head.append("Best lap")
+	for h in head:
+		grid.add_child(_cell(h, Color(0.62, 0.66, 0.74), 22))
+	var pos := 1
+	for id in standings():
+		var p: Dictionary = players[id]
+		var col := Color.WHITE
+		grid.add_child(_cell(Director.place(pos).trim_suffix("!").trim_suffix("!") if p.finish_pos != 0 else "–", Color(1.0, 0.85, 0.3) if pos == 1 and p.finish_pos != 0 else col, 30))
+		var name_cell := _cell(p.name, col, 30)
+		name_cell.add_theme_color_override("font_outline_color", p.car.paint_color)
+		name_cell.add_theme_constant_override("outline_size", 3)
+		grid.add_child(name_cell)
+		grid.add_child(_cell(_fmt_time(p.finish_time) if p.finish_pos != 0 else "DNF", col, 30))
+		if not open:
+			var times: Array = p.lap_times
+			for k in nlaps:
+				if k < times.size():
+					var t: float = times[k]
+					var c := col
+					if is_equal_approx(t, p.best):
+						c = Color(0.75, 0.45, 1.0) if is_equal_approx(t, fastest) else Color(0.35, 0.95, 0.5)
+					grid.add_child(_cell(_fmt_time(t), c, 28))
+				else:
+					grid.add_child(_cell("–", Color(0.5, 0.52, 0.58), 28))
+			var bc := Color(0.75, 0.45, 1.0) if p.best > 0.0 and is_equal_approx(p.best, fastest) else Color(0.35, 0.95, 0.5)
+			grid.add_child(_cell(_fmt_time(p.best) if p.best > 0.0 else "–", bc, 30))
+		pos += 1
+	if not open:
+		var key := Label.new()
+		key.text = "green: each driver's best lap   ·   purple: fastest lap of the race"
+		key.add_theme_font_size_override("font_size", 18)
+		key.add_theme_color_override("font_color", Color(0.62, 0.66, 0.74))
+		key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(key)
+	_table_box.visible = true
+
+
+func _cell(text: String, col: Color, size: int) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	return l
 
 
 func _add_button(text: String, cb: Callable) -> Button:

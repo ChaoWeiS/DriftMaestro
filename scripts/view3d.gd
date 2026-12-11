@@ -101,6 +101,8 @@ func _process(_dt: float) -> void:
 	_sync_cars()
 	if chase != null and _cars.has(chase) and cam_mode < CHASE_VIEWS.size():
 		_follow_chase(_dt)
+	elif _spectating():
+		_follow_spectator(_dt)
 	else:
 		_follow_camera()
 
@@ -131,6 +133,81 @@ func _follow_camera() -> void:
 	camera.far = maxf(600.0, d * 4.0)
 	camera.near = clampf(d * 0.2, 0.1, 400.0)
 	sun.directional_shadow_max_distance = clampf(d * 2.0, 80.0, 600.0)
+
+
+# ------------------------------------------------------------------ spectator shots (TV, racing)
+
+var _spec_key := ""
+var _spec_dir := Vector2.RIGHT
+var _spec_eye := Vector3.ZERO
+var _spec_look := Vector3.ZERO
+
+
+## The director (game.director) has a car or two in a tracking shot (not an overhead one).
+func _spectating() -> bool:
+	var d = game.get("director")
+	if d == null or game.get("mode") != "multi" or cam2d.get("manual"):
+		return false
+	if String(d.shot.kind) == "all" or String(d.shot.angle) == "top":
+		return false
+	for c: DriftCar in d.subject_cars():
+		if not _cars.has(c):
+			return false
+	return not d.subject_cars().is_empty()
+
+
+## A camera that rides along with the chosen car(s): behind, in front looking back, alongside, or
+## circling slowly. A cut (new shot) jumps straight there; within a shot it turns smoothly with the car.
+func _follow_spectator(dt: float) -> void:
+	var d = game.director
+	var cars: Array[DriftCar] = d.subject_cars()
+	var shot: Dictionary = d.shot
+	if _cockpit:
+		_cockpit.hide_all()
+	var centre := Vector3.ZERO
+	var vel := Vector2.ZERO
+	for c in cars:
+		centre += (_cars[c].root as Node3D).position
+		vel += c.velocity
+	centre /= cars.size()
+	var spread := 0.0
+	if cars.size() > 1:
+		spread = (_cars[cars[0]].root as Node3D).position.distance_to((_cars[cars[1]].root as Node3D).position)
+	var key := "%s|%s|%s" % [shot.kind, str(shot.ids), shot.angle]
+	var cut := key != _spec_key
+	_spec_key = key
+	var dir := vel.normalized() if vel.length() > 3.0 else cars[0].forward()
+	_spec_dir = dir if cut else Vector2.from_angle(lerp_angle(_spec_dir.angle(), dir.angle(), 1.0 - exp(-3.0 * dt)))
+	var k := (0.8 if bool(shot.close) else 1.0) * (1.0 + spread / 14.0)
+	var fwd := Vector3(_spec_dir.x, 0.0, _spec_dir.y)
+	var side := Vector3(-fwd.z, 0.0, fwd.x)
+	var up := Vector3.UP
+	var eye := centre
+	var look := centre + up * 0.8
+	match String(shot.angle):
+		"chase":
+			eye = centre - fwd * 9.0 * k + up * 3.0 * k
+			look = centre + fwd * 5.0 + up * 0.8
+		"front":
+			eye = centre + fwd * 11.0 * k + up * 2.0 * k
+		"side":
+			eye = centre + side * 10.0 * k + fwd * 1.5 + up * 2.2 * k
+		"orbit":
+			var a := float(shot.t) * 0.4
+			eye = centre + fwd.rotated(Vector3.UP, a) * 12.0 * k + up * 3.5 * k
+	var p2 := Vector2(eye.x, eye.z)
+	eye.y = maxf(eye.y, _ground_y(p2) + 1.0)
+	if track and not track.alt.is_empty():
+		eye.y = maxf(eye.y, _height_at(p2, -1) + 1.0)
+	# the camera keeps its place relative to the car (only the heading is smoothed), so a fast
+	# car stays where the shot put it instead of running out of the frame
+	_spec_eye = eye
+	_spec_look = look
+	camera.fov = 50.0
+	camera.near = 0.1
+	camera.far = 3000.0
+	sun.directional_shadow_max_distance = 140.0
+	camera.look_at_from_position(_spec_eye, _spec_look)
 
 
 ## Your own car's views (PC driver, or single player). C / gamepad Y cycles through:
