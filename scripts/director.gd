@@ -8,6 +8,10 @@ extends RefCounted
 ## A car about to finish takes over: the camera zooms in on it as it crosses the line and stays
 ## on it for 8 s, unless the next car comes up to the line first (the next finisher always wins).
 ## A mouse drag / wheel on the TV takes the camera (double-click or double-tap gives it back).
+##
+## Or pick a view yourself (game.gd: arrow keys, PageUp/PageDown, the ◀ ▶ buttons): everyone, the
+## leader, the closest battle, the last car, any one driver, and last of all "Director", the
+## rotation above. Up/Down (3D) picks the angle for a chosen view.
 
 const SHOT_SECS := 8.0
 const ANGLES := ["chase", "front", "side", "top", "orbit", "chase", "side"]
@@ -20,6 +24,10 @@ var game                            # game.gd
 var shot := {"kind": "all", "ids": [], "angle": "top", "caption": "", "t": 0.0, "close": false}
 var _queue: Array[String] = []
 var _last_angle := ""
+var mode := "auto"                  ## the chosen view: "all", "leader", "battle", "last", "car:<id>", "auto"
+var angle_pick := ""                ## the chosen angle for a chosen view ("" = its usual one)
+const ANGLE_NAMES := {"chase": "behind", "front": "in front", "side": "alongside", "top": "above", "orbit": "circling"}
+const PICK_ANGLES := ["chase", "side", "front", "top", "orbit"]
 
 
 func _init(p_game) -> void:
@@ -53,6 +61,9 @@ func update(dt: float) -> void:
 			reset()
 		return
 	shot.t = float(shot.t) + dt
+	if mode != "auto":
+		_fixed_view()
+		return
 	var f := _finish_focus()
 	if f != "":
 		if shot.kind != "finish" or shot.ids[0] != f:
@@ -67,6 +78,85 @@ func update(dt: float) -> void:
 		_next()
 	elif shot.kind == "car" or shot.kind == "pair":
 		shot.caption = _caption_for(String(shot.get("role", "")), shot.ids)
+
+
+# ------------------------------------------------------------------ chosen views
+
+## The views to step through, in order: Director (the rotation) last.
+func modes() -> Array[String]:
+	var out: Array[String] = ["all", "leader", "battle", "last"]
+	for id: String in game.players:
+		out.append("car:" + id)
+	out.append("auto")
+	return out
+
+
+func mode_name(m: String = mode) -> String:
+	match m:
+		"all":
+			return "Everyone"
+		"leader":
+			return "Leader"
+		"battle":
+			return "Closest battle"
+		"last":
+			return "Last place"
+		"auto":
+			return "Director (random)"
+	var id := m.trim_prefix("car:")
+	return String(game.players[id].name) if game.players.has(id) else "?"
+
+
+## One step along the views (+1 / -1).
+func step_mode(step: int) -> void:
+	var list := modes()
+	var k := list.find(mode)
+	mode = list[posmod((k if k >= 0 else list.size() - 1) + step, list.size())]
+	angle_pick = ""
+	_spec_reset()
+
+
+## One step along the camera angles for a chosen view (3D).
+func step_angle(step: int) -> void:
+	if mode == "auto":
+		return
+	var k := PICK_ANGLES.find(angle_pick if angle_pick != "" else _default_angle())
+	angle_pick = PICK_ANGLES[posmod(k + step, PICK_ANGLES.size())]
+
+
+func angle_name() -> String:
+	return String(ANGLE_NAMES.get(String(shot.angle), ""))
+
+
+func _default_angle() -> String:
+	return "top" if mode == "all" else "chase"
+
+
+func _spec_reset() -> void:
+	_queue.clear()
+	_set_shot("all", [], "")
+
+
+## A chosen view: who it's on now (the leader can change), from the chosen angle.
+func _fixed_view() -> void:
+	var ids: Array = []
+	var role := mode
+	if mode.begins_with("car:"):
+		var id := mode.trim_prefix("car:")
+		if not game.players.has(id):
+			mode = "auto"                       # they left: back to the director
+			return
+		ids = [id]
+		role = "solo"
+	elif mode != "all":
+		ids = _pick("closest" if mode == "battle" else mode)
+	var angle := angle_pick if angle_pick != "" else _default_angle()
+	var kind := "all" if ids.is_empty() else ("pair" if ids.size() > 1 else "car")
+	if kind == "all" and mode != "all":
+		angle = "top"                           # nobody to show (no battle right now): everyone
+	if shot.kind != kind or shot.ids != ids or shot.angle != angle:
+		shot = {"kind": kind, "ids": ids, "angle": angle, "caption": "", "t": 0.0, "close": false}
+	shot.caption = _caption_for(role, ids) if not ids.is_empty() else ""
 
 
 # ------------------------------------------------------------------ finishing
@@ -154,9 +244,10 @@ func _pick(role: String) -> Array:
 			# someone who isn't the leader or the last, if there is anyone
 			var mid := run.slice(1, run.size() - 1) if run.size() > 2 else run
 			return [mid.pick_random()]
-		"battle":
+		"battle", "closest":
+			# the rotation only shows a real battle; a chosen "closest battle" view always has one
 			var best := []
-			var gap := BATTLE_GAP_M
+			var gap := BATTLE_GAP_M if role == "battle" else INF
 			for k in run.size() - 1:
 				var d: float = game.gap_metres(run[k], run[k + 1])
 				if d < gap:

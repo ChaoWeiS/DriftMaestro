@@ -56,6 +56,8 @@ var _end_label: Label               # "Race ends in 23"
 var _table: PanelContainer          # results
 var _table_box: CenterContainer     # keeps it in the middle of the screen
 var _options_btn: Button            # brings the buttons back mid-race (no Tab on a tablet)
+var _view_bar: HBoxContainer        # ◀ View: Leader · behind ▶ (while racing)
+var _view_label: Label
 var mode := ""                      # "", "single" or "multi"
 var view3d: View3D
 var editing_now := false
@@ -800,6 +802,23 @@ func _unhandled_input(event: InputEvent) -> void:
 				_on_start_pressed()
 			KEY_TAB:
 				set_chrome(not chrome_visible)
+			# TV views: PageUp / PageDown always, the arrows too unless a keyboard driver uses them
+			KEY_PAGEUP:
+				_step_view(-1)
+			KEY_PAGEDOWN:
+				_step_view(1)
+			KEY_LEFT:
+				if not players.has("kb2"):
+					_step_view(-1)
+			KEY_RIGHT:
+				if not players.has("kb2"):
+					_step_view(1)
+			KEY_UP:
+				if not players.has("kb2"):
+					_step_angle(-1)
+			KEY_DOWN:
+				if not players.has("kb2"):
+					_step_angle(1)
 			KEY_BRACKETLEFT:
 				next_track(-1)
 			KEY_BRACKETRIGHT:
@@ -958,6 +977,14 @@ func _update_hud() -> void:
 	if _end_label.visible:
 		_end_label.text = "Race ends in %d" % ceili(end_left)
 	_options_btn.visible = mode == "multi" and not chrome_visible and state != State.RESULTS
+	_view_bar.visible = mode == "multi" and state == State.RACE
+	if _view_bar.visible:
+		var txt := "View: " + director.mode_name()
+		if $Camera.manual:
+			txt = "View: yours (double-tap to give it back)"
+		elif director.mode != "auto" and director.shot.kind != "all" and get("view3d") != null:
+			txt += "  ·  " + director.angle_name()
+		_view_label.text = txt
 
 
 func _update_single_hud() -> void:
@@ -1083,6 +1110,31 @@ func _build_controls() -> void:
 	_options_btn.visible = false
 	_options_btn.pressed.connect(func(): set_chrome(true))
 	hud.add_child(_options_btn)
+	# what the TV camera shows while racing: step through the views (the arrow keys do the same)
+	_view_bar = HBoxContainer.new()
+	_view_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_view_bar.offset_top = -76
+	_view_bar.offset_bottom = -24
+	_view_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_view_bar.add_theme_constant_override("separation", 10)
+	_view_bar.modulate.a = 0.8
+	_view_bar.visible = false
+	for step in [-1, 1]:
+		var b := Button.new()
+		b.text = "◀" if step < 0 else "▶"
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(56, 52)
+		b.add_theme_font_size_override("font_size", 24)
+		b.pressed.connect(_step_view.bind(step))
+		if step > 0:
+			_view_label = Label.new()
+			_view_label.add_theme_font_size_override("font_size", 22)
+			_view_label.add_theme_constant_override("outline_size", 8)
+			_view_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+			_view_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			_view_bar.add_child(_view_label)
+		_view_bar.add_child(b)
+	hud.add_child(_view_bar)
 	_table_box = CenterContainer.new()
 	_table_box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_table_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1141,6 +1193,17 @@ func _build_controls() -> void:
 		b.add_theme_font_size_override("font_size", 26)
 		b.pressed.connect(item[1])
 		_results.add_child(b)
+
+
+## The TV camera's next / previous view (director.gd), and its angle (3D).
+func _step_view(step: int) -> void:
+	$Camera.manual = false
+	director.step_mode(step)
+
+
+func _step_angle(step: int) -> void:
+	$Camera.manual = false
+	director.step_angle(step)
 
 
 ## A centred line of big outlined text, `at` of the way down the screen.
