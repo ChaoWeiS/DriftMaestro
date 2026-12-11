@@ -110,6 +110,9 @@ func _fetch() -> void:
 	_http = HTTPRequest.new()
 	_http.download_file = cached
 	_http.use_threads = true
+	# GitHub Pages sends it gzipped and the browser has already unpacked it: Godot unpacking it
+	# again fails (RESULT_BODY_DECOMPRESS_FAILED)
+	_http.accept_gzip = false
 	add_child(_http)
 	_http.request_completed.connect(func(result: int, code: int, _h, _b) -> void:
 		_http.queue_free()
