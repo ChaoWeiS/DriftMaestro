@@ -19,6 +19,7 @@ static var pack_loaded := false
 static var progress := 0.0            ## 0..1 while downloading
 static var _scenes := {}              # model path -> PackedScene, once read
 var _http: HTTPRequest
+var _tries := 0
 var _requested := {}                  # model path -> true (background load asked for)
 
 
@@ -29,7 +30,7 @@ func _ready() -> void:
 		get_tree().create_timer(float(OS.get_environment("DM_TEST_CARS_DELAY")) if OS.has_environment("DM_TEST_CARS_DELAY") else 3.0) \
 			.timeout.connect(func(): _mount(OS.get_environment("DM_TEST_CARS_PACK")))
 		return
-	if _pack_needed():
+	if _pack_needed() or OS.has_environment("DM_TEST_CARS_URL"):     # (testing: fetch from this address)
 		_fetch()
 	else:
 		pack_loaded = true
@@ -93,8 +94,17 @@ func _fetch() -> void:
 		if result == HTTPRequest.RESULT_SUCCESS and code == 200 and _mount(cached):
 			return
 		push_warning("car models: download failed (%d / %d)" % [result, code])
-		DirAccess.remove_absolute(cached))
-	_http.request("%s?v=%s" % [PACK, build.uri_encode()])
+		DirAccess.remove_absolute(cached)
+		_tries += 1
+		if _tries < 3:
+			get_tree().create_timer(4.0 * _tries).timeout.connect(_fetch))
+	# HTTPRequest wants a full address: cars.pck sits next to the page (index.html)
+	var base := String(JavaScriptBridge.eval("new URL('%s', document.baseURI).href" % PACK)) if OS.has_feature("web") else PACK
+	if OS.has_environment("DM_TEST_CARS_URL"):
+		base = OS.get_environment("DM_TEST_CARS_URL")
+	var err := _http.request("%s?v=%s" % [base, build.uri_encode()])
+	if err != OK:
+		push_warning("car models: couldn't ask for %s (%d)" % [base, err])
 
 
 func _mount(file: String) -> bool:

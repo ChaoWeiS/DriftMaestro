@@ -24,6 +24,8 @@ $GODOT --headless --export-release "Web" "$WEB/index.html"
 # the 3d branch: its 3D car models are a separate file the game fetches in the background
 # (scripts/car_models.gd), so the game itself opens without waiting for them
 if grep -q 'name="WebCars"' export_presets.cfg; then
+  # every model and texture under assets/models/cars (not just what the exporter traces from the models)
+  python3 tools/cars_pack_files.py
   $GODOT --headless --export-pack "WebCars" "$WEB/cars.pck"
   ls -la "$WEB/index.pck" "$WEB/cars.pck"
 fi
