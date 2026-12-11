@@ -18,6 +18,9 @@ static var instance: CarModels
 static var pack_loaded := false
 static var progress := 0.0            ## 0..1 while downloading
 static var _scenes := {}              # model path -> PackedScene, once read
+static var status := ""               ## for the stand-in's name tag: "downloading", "reading", "failed (…)"
+static var _asked_at := {}            # model path -> when its background read was asked for (s)
+var _queue: Array[String] = []        # no threads (the web build): models still to read, one a frame
 var _http: HTTPRequest
 var _tries := 0
 var _requested := {}                  # model path -> true (background load asked for)
@@ -40,6 +43,19 @@ func _ready() -> void:
 func _process(_dt: float) -> void:
 	if _http and _http.get_body_size() > 0:
 		progress = clampf(float(_http.get_downloaded_bytes()) / _http.get_body_size(), 0.0, 1.0)
+	if not _queue.is_empty():
+		var p: String = _queue.pop_front()
+		if not _scenes.has(p):
+			_scenes[p] = load(p)
+		if _queue.is_empty():
+			status = ""
+
+
+## Background threads (not in the web build, which runs on one thread).
+static func _threads() -> bool:
+	if OS.has_environment("DM_TEST_NOTHREADS"):
+		return false                          # testing the web build's way
+	return not OS.has_feature("web") or OS.has_feature("threads")
 
 
 ## Web build without the models in its own files: they come from cars.pck.
@@ -66,8 +82,12 @@ static func scene(body: String) -> PackedScene:
 			return null
 	if _scenes.has(p):
 		return _scenes[p]
+	if not _threads():
+		_scenes[p] = load(p)                  # wanted now: read it now
+		return _scenes[p]
 	var st := ResourceLoader.load_threaded_get_status(p)
-	if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+	# still reading in the background (but never more than a few seconds: then read it now)
+	if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS and Time.get_ticks_msec() / 1000.0 - float(_asked_at.get(p, 0.0)) < 8.0:
 		return null
 	# finished in the background (taken once: keep it), or never asked / failed: read it now
 	_scenes[p] = ResourceLoader.load_threaded_get(p) if st == ResourceLoader.THREAD_LOAD_LOADED else load(p)
@@ -94,6 +114,7 @@ func _fetch() -> void:
 		if result == HTTPRequest.RESULT_SUCCESS and code == 200 and _mount(cached):
 			return
 		push_warning("car models: download failed (%d / %d)" % [result, code])
+		status = "download failed (%d/%d)" % [result, code]
 		DirAccess.remove_absolute(cached)
 		_tries += 1
 		if _tries < 3:
@@ -103,12 +124,15 @@ func _fetch() -> void:
 	if OS.has_environment("DM_TEST_CARS_URL"):
 		base = OS.get_environment("DM_TEST_CARS_URL")
 	var err := _http.request("%s?v=%s" % [base, build.uri_encode()])
+	status = "downloading"
 	if err != OK:
 		push_warning("car models: couldn't ask for %s (%d)" % [base, err])
+		status = "couldn't download (%d)" % err
 
 
 func _mount(file: String) -> bool:
 	if not ProjectSettings.load_resource_pack(file, false):
+		status = "couldn't open the download"
 		return false
 	pack_loaded = true
 	progress = 1.0
@@ -119,9 +143,16 @@ func _mount(file: String) -> bool:
 
 ## Read every model on a background thread, so a race starting doesn't stall on them.
 func _read_all() -> void:
+	status = "reading"
 	for b: String in BODIES:
 		var p := path_for(b)
-		if p != "" and not _requested.has(p):
-			if ResourceLoader.load_threaded_request(p, "", true) == OK:
-				_requested[p] = true
+		if p == "" or _requested.has(p):
+			continue
+		_requested[p] = true
+		if not _threads():
+			_queue.append(p)                    # one a frame, so the game keeps running
+		elif ResourceLoader.load_threaded_request(p, "", true) == OK:
+			_asked_at[p] = Time.get_ticks_msec() / 1000.0
+	if _threads():
+		status = ""
 	models_ready.emit()

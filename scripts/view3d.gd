@@ -539,7 +539,8 @@ func _place_car(car: DriftCar, e: Dictionary) -> void:
 	var label := e.label as Label3D
 	label.text = car.player_name
 	if e.get("stand_in", false):
-		label.text += "\n(car loading %d%%)" % roundi(CarModels.progress * 100.0)
+		var st := CarModels.status
+		label.text += "\n(car %s)" % (("downloading %d%%" % roundi(CarModels.progress * 100.0)) if st == "downloading" else (st if st != "" else "loading"))
 	label.modulate = car.paint_color.lightened(0.35)
 	label.visible = game.get("players").size() > 1 and car != chase   # not over your own car
 
