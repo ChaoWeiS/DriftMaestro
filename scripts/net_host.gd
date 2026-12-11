@@ -284,6 +284,9 @@ func _send_map(id: String = "") -> void:
 		msg["terrain"] = t.terrain
 	if game.active_walls() > 0.0:
 		msg["wl"] = t.compact_walls(1)        # guardrail distances, left and right, per sent point
+	var props := packed_props(t)
+	if not props.is_empty():
+		msg["props"] = props                  # trees and rocks, drawn on the phones as on the TV
 		msg["wr"] = t.compact_walls(-1)
 	if id != "":
 		msg["id"] = id
@@ -407,3 +410,24 @@ func _set_qr(png: PackedByteArray) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if active and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_TAB:
 		_panel.visible = not _panel.visible
+
+
+## The track's trees and rocks (TrackProps) for the phones, 6 bytes each: x and y in half metres
+## (int16, little end first), the kind, then the heading (low 3 bits) and the size ((s - 0.5) * 20,
+## high 5 bits). Base64 in "d", kind names in "k".
+static func packed_props(t: Track) -> Dictionary:
+	var P := TrackProps.for_track(t)
+	var n: int = P.pos.size()
+	if n == 0:
+		return {}
+	var b := PackedByteArray()
+	b.resize(n * 6)
+	for i in n:
+		var p: Vector2 = P.pos[i]
+		b.encode_s16(i * 6, clampi(roundi(p.x * 2.0), -32768, 32767))
+		b.encode_s16(i * 6 + 2, clampi(roundi(p.y * 2.0), -32768, 32767))
+		b[i * 6 + 4] = P.kind[i]
+		var frame := posmod(roundi(P.rot[i] / TAU * TrackProps.FRAMES), TrackProps.FRAMES)
+		var q := clampi(roundi((P.scale[i] - 0.5) * 20.0), 0, 31)
+		b[i * 6 + 5] = frame | (q << 3)
+	return {"k": P.kinds, "d": Marshalls.raw_to_base64(b)}

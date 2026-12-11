@@ -58,6 +58,7 @@ const STATIC_DIRS = {
   '/audio/': path.join(ASSETS, 'audio'),
   '/car/': path.join(ASSETS, 'sprites', 'cars'),      // /car/<body>/body.png ...
   '/ui/': path.join(ASSETS, 'ui'),
+  '/props/': path.join(ASSETS, 'props2d'),            // trees and rocks from above (tools/build_props.py)
   '/': PUBLIC,
 };
 const MIME = {
@@ -176,7 +177,7 @@ const server = http.createServer(async (req, res) => {
 // code -> { host: ws|null, phones: Map<id, ws>, next: number, empty_since }
 const rooms = new Map();
 
-const wss = new WebSocketServer({ server, path: '/ws', perMessageDeflate: false, maxPayload: 256 * 1024 });
+const wss = new WebSocketServer({ server, path: '/ws', perMessageDeflate: false, maxPayload: 1024 * 1024 });   // a track with its scenery can be ~300 KB
 
 wss.on('connection', (ws, req) => {
   ws.base = baseUrlFor(req);

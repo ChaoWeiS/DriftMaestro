@@ -1106,6 +1106,7 @@ function connect() {
         break;
       case 'map':
         setTrack(m);
+        setProps(m.props);
         skids.length = 0; skidNow.clear(); puffs.length = 0;
         break;
       case 'w':
@@ -1490,6 +1491,7 @@ function drawView(now, dt) {
   drawArena();
   laySkids();
   drawSkids();
+  drawProps();
   drawSmoke(dt);
   const sorted = [...cars.entries()].sort((a, b) => (a[0] === myId) - (b[0] === myId));   // you on top
   for (const [id, o] of sorted) drawCar(o, id === myId);
@@ -1800,6 +1802,63 @@ function laySkids() {
     });
   }
 }
+// ------------------------------------------------------------------ scenery
+// The TV's trees, bushes and rocks (TrackProps), the same pictures from straight above: each
+// taken at its heading and lit by the one sun, with its shadow on the ground under all of them.
+let propInfo = null, propSet = null;
+const propImgs = {};
+function propImage(name) {
+  let im = propImgs[name];
+  if (!im) { im = new Image(); im.src = '/props/' + name + '.png'; propImgs[name] = im; }
+  return im.complete && im.naturalWidth ? im : null;
+}
+function setProps(p) {
+  propSet = null;
+  if (!p || !p.d || !Array.isArray(p.k)) return;
+  const bin = atob(p.d), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  const dv = new DataView(u.buffer), n = Math.floor(u.length / 6), CELL = 60, grid = new Map();
+  for (let i = 0; i < n; i++) {
+    const o = i * 6, b = u[o + 5];
+    const it = { x: dv.getInt16(o, true) / 2, y: dv.getInt16(o + 2, true) / 2, kind: p.k[u[o + 4]], f: b & 7, s: 0.5 + (b >> 3) / 20 };
+    const key = Math.floor(it.x / CELL) + ',' + Math.floor(it.y / CELL);
+    if (!grid.has(key)) grid.set(key, []);
+    grid.get(key).push(it);
+  }
+  const ready = info => {
+    if (!info) return;
+    propInfo = info;
+    for (const list of grid.values())             // low things first: tree tops cover the bushes
+      list.sort((a, b) => ((info[a.kind] || {}).height || 0) * a.s - ((info[b.kind] || {}).height || 0) * b.s);
+    for (const k of p.k) { propImage(k); propImage(k + '_shadow'); }
+    propSet = { grid, CELL };
+  };
+  if (propInfo) ready(propInfo);
+  else fetch('/props/props.json').then(r => r.json()).then(ready).catch(() => {});
+}
+function drawProps() {
+  if (!propSet || !arena) return;
+  const { grid, CELL } = propSet;
+  const reach = viewMetres * Math.max(1, view.width / Math.max(1, view.height)) * 1.3 + 30;
+  const near = [];
+  const x0 = Math.floor((camX - reach) / CELL), x1 = Math.floor((camX + reach) / CELL);
+  const y0 = Math.floor((camY - reach) / CELL), y1 = Math.floor((camY + reach) / CELL);
+  for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) {
+    const list = grid.get(gx + ',' + gy);
+    if (list) near.push(list);
+  }
+  for (const shadow of [true, false]) {
+    for (const list of near) for (const it of list) {
+      const d = propInfo[it.kind];
+      if (!d) continue;
+      const im = propImage(shadow ? it.kind + '_shadow' : it.kind);
+      if (!im) continue;
+      const r = shadow ? d.shadow : d.body, fw = im.naturalWidth / (d.frames || 1);
+      ctx.drawImage(im, it.f * fw, 0, fw, im.naturalHeight, it.x + r[0] * it.s, it.y + r[1] * it.s, r[2] * it.s, r[3] * it.s);
+    }
+  }
+}
+
 function drawSkids() {
   ctx.strokeStyle = 'rgba(13,13,13,0.35)'; ctx.lineWidth = 0.22;
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
