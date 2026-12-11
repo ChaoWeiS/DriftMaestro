@@ -1,0 +1,90 @@
+{
+ "pine": {
+  "size": 9.345,
+  "height": 13.0
+ },
+ "oak": {
+  "size": 10.809,
+  "height": 9.5
+ },
+ "bare": {
+  "size": 5.867,
+  "height": 8.0
+ },
+ "bush": {
+  "size": 3.098,
+  "height": 1.5
+ },
+ "bush2": {
+  "size": 2.855,
+  "height": 1.1
+ },
+ "flowerbush": {
+  "size": 2.704,
+  "height": 1.0
+ },
+ "stump": {
+  "size": 1.066,
+  "height": 0.7
+ },
+ "log": {
+  "size": 4.023,
+  "height": 0.9
+ },
+ "boulder": {
+  "size": 3.202,
+  "height": 1.6
+ },
+ "rockpile": {
+  "size": 7.415,
+  "height": 5.5
+ },
+ "rock1": {
+  "size": 1.982,
+  "height": 1.2
+ },
+ "rock2": {
+  "size": 2.594,
+  "height": 1.2
+ },
+ "rock3": {
+  "size": 2.461,
+  "height": 1.2
+ },
+ "rock4": {
+  "size": 2.447,
+  "height": 1.2
+ },
+ "rock5": {
+  "size": 2.682,
+  "height": 1.2
+ },
+ "rock6": {
+  "size": 2.696,
+  "height": 1.2
+ },
+ "rock7": {
+  "size": 2.365,
+  "height": 1.2
+ },
+ "rock8": {
+  "size": 2.505,
+  "height": 1.2
+ },
+ "rock9": {
+  "size": 2.071,
+  "height": 1.2
+ },
+ "rock10": {
+  "size": 1.43,
+  "height": 1.2
+ },
+ "rock11": {
+  "size": 1.799,
+  "height": 1.2
+ },
+ "rock12": {
+  "size": 1.996,
+  "height": 1.2
+ }
+}

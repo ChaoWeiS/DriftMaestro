@@ -39,6 +39,7 @@ var heights := PackedFloat32Array()   # height (m) at each control point; empty 
 var alt := PackedFloat32Array()       # height at each sample
 var grade := PackedFloat32Array()     # rise per metre forward at each sample (+ = uphill)
 var terrain := {}                     # coarse ground-height grid around the road, for drawing
+var scenery := ""                     # trees and rocks: "park", "woods", "pines", "none" ("" = by track)
 ## Guardrail distance from the centreline at each sample, left and right (0 = no guardrail there).
 ## Usually width/2 + walls; where another stretch of road comes close it moves to the halfway
 ## line (one shared rail), and it's left out where it would fold back over a tight corner.
@@ -99,6 +100,7 @@ static func from_dict(data: Dictionary) -> Track:
 	var ter = data.get("terrain", {})
 	if typeof(ter) == TYPE_DICTIONARY:
 		t.terrain = ter
+	t.scenery = String(data.get("scenery", ""))
 	t.rebuild()
 	return t
 
@@ -118,6 +120,8 @@ func to_dict() -> Dictionary:
 		d["z"] = Array(heights)
 	if not terrain.is_empty():
 		d["terrain"] = terrain
+	if scenery != "":
+		d["scenery"] = scenery
 	return d
 
 
@@ -156,6 +160,8 @@ func _at(i: int, k: int) -> int:
 
 
 func rebuild() -> void:
+	if has_meta("props"):
+		remove_meta("props")            # scenery is placed again for the new shape
 	pts.clear()
 	alt.clear()
 	var n := control.size()
