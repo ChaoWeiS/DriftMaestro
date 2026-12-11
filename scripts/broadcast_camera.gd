@@ -19,14 +19,28 @@ extends Camera2D
 
 var _cars: Node2D
 ## Mouse: wheel zooms (towards the pointer), drag moves the view; the camera then stays where you
-## put it until you double-click or a race starts.
+## put it until you double-click (double-tap on a touch screen) or a race starts.
+## While racing, the game's director picks which cars to frame (see director.gd).
 var manual := false
 var _drag := false
+var _drag_px := 0.0
+var _last_tap := -10.0
+var _last_tap_pos := Vector2.ZERO
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_current():
 		return                                  # the track editor has its own camera
+	if event is InputEventScreenTouch and event.pressed:
+		# a touch screen has no double-click: two quick taps in the same spot
+		var now := Time.get_ticks_msec() / 1000.0
+		if now - _last_tap < 0.35 and event.position.distance_to(_last_tap_pos) < 60.0:
+			manual = false
+			_last_tap = -10.0
+		else:
+			_last_tap = now
+			_last_tap_pos = event.position
+		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
@@ -36,9 +50,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			manual = false                      # back to following the cars
 		elif mb.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
 			_drag = mb.pressed
+			_drag_px = 0.0
 	elif event is InputEventMouseMotion and _drag:
-		position -= (event as InputEventMouseMotion).relative / zoom.x
-		manual = true
+		# a tap wobbles a few pixels: only a real drag takes the camera
+		_drag_px += (event as InputEventMouseMotion).relative.length()
+		if _drag_px > 10.0:
+			position -= (event as InputEventMouseMotion).relative / zoom.x
+			manual = true
 
 
 func _zoom_at(point: Vector2, factor: float) -> void:
@@ -56,7 +74,16 @@ func _process(dt: float) -> void:
 	if manual:
 		return
 	const M := DriftCar.METRE
-	var cars := _cars.get_children()
+	var cars: Array = _cars.get_children()
+	var close := false
+	var chosen := false
+	var game = get_parent()
+	if game.get("director") != null:
+		var picked: Array = game.director.subject_cars()
+		if not picked.is_empty():
+			cars = picked                       # the director's shot: just these cars
+			close = bool(game.director.shot.close)
+			chosen = true
 	var box: Rect2
 	var fastest := 0.0
 	if cars.is_empty():
@@ -68,14 +95,17 @@ func _process(dt: float) -> void:
 	else:
 		var first: Node2D = cars[0]
 		box = Rect2(first.position, Vector2.ZERO)
+		var lead := 0.5 if close else (1.0 if chosen else lead_secs)
 		for c: DriftCar in cars:
 			box = box.expand(c.position)
-			box = box.expand(c.position + c.velocity * M * lead_secs)
+			box = box.expand(c.position + c.velocity * M * lead)
 			fastest = maxf(fastest, c.speed)
-		box = box.grow(margin_m * M)
+		box = box.grow((5.0 if close else (12.0 if chosen else margin_m)) * M)
 		# never closer than the minimum view (wider when going fast)
 		var view := get_viewport_rect().size
 		var want_w := (min_view_m + fastest * view_per_ms) * M
+		if chosen:
+			want_w = (28.0 if close else 55.0 + fastest * 0.8) * M     # a closer look at the chosen car(s)
 		var want_h := want_w * view.y / view.x
 		var centre := box.get_center()
 		box = box.merge(Rect2(centre - Vector2(want_w, want_h) * 0.5, Vector2(want_w, want_h)))

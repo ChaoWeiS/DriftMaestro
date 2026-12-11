@@ -60,6 +60,17 @@
   #race { position: absolute; left: 12px; top: calc(max(10px, env(safe-area-inset-top)) + 26px); font-size: 22px;
     text-shadow: 0 2px 4px #000; font-variant-numeric: tabular-nums; }
   #race small { display: block; font-size: 13px; color: #d0d4dc; }
+  /* race position, top right beside the map */
+  #pos { position: absolute; top: max(8px, env(safe-area-inset-top)); right: 120px; font-size: 40px; font-weight: 800;
+    text-shadow: 0 2px 6px #000; font-variant-numeric: tabular-nums; line-height: 1; }
+  #pos small { font-size: 18px; font-weight: 600; color: #d0d4dc; }
+  body.tilt #pos { right: calc(max(12px, env(safe-area-inset-right)) + 134px); }
+  /* "Final lap!", "2 laps to go", "Race ends in 20": top middle, just under the map and the drift badge */
+  #banner { position: absolute; left: 50%; top: calc(max(8px, env(safe-area-inset-top)) + 114px); transform: translateX(-50%);
+    padding: 6px 18px; border-radius: 99px; background: #000b; font-size: 20px; font-weight: 800; letter-spacing: 1px;
+    white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .25s; }
+  #banner.on { opacity: 1; }
+  #banner.warn { color: #ffd34d; }
   #big { position: absolute; left: 0; right: 0; top: 34%; text-align: center; font-size: 84px; font-weight: 800;
     text-shadow: 0 4px 12px #000; pointer-events: none; }
   #big.small { font-size: 34px; }
@@ -290,6 +301,8 @@
     <canvas id="minimap"></canvas>
     <div id="driftBadge">DRIFT</div>
     <div id="race"></div>
+    <div id="pos"></div>
+    <div id="banner"></div>
     <div id="big"></div>
     <button id="startRace" class="hidden" type="button">Start race</button>
     <div id="status" class="hidden"></div>
@@ -1245,7 +1258,7 @@ function drawPedals() {
 
 // ------------------------------------------------------------------ haptics
 function buzz(ms) {}   // vibration turned off (felt odd); kept as a hook
-let wasDrifting = 0, lastRumble = 0;
+let wasDrifting = 0, lastRumble = 0, lastLap = 0, bannerUntil = 0;
 const ordinal = n => { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
 function onFeedback() {
   if (fb.hit) EngineSound.crash(fb.hit);
@@ -1253,22 +1266,45 @@ function onFeedback() {
   // race info: 0 lobby, 1 countdown, 2 racing, 3 results
   const st = fb.st || 0, big = $('big');
   big.classList.remove('small');
+  const lapText = fb.laps > 1 ? `Lap ${fb.lap}/${fb.laps}` : '';
   if (practice && st === 2) {
     $('race').innerHTML = `Lap ${fb.lap}/${fb.laps}<small>${fmtTime(practice.raceTime)}${practice.best ? '  ·  best ' + fmtTime(practice.best) : ''}</small>`;
   } else if (st === 2 && !fb.fin) {
-    $('race').innerHTML = `P${fb.pos}<small>of ${fb.n}  ·  lap ${fb.lap}/${fb.laps}</small>`;
+    $('race').innerHTML = lapText ? `${lapText}<small>${trackName}</small>` : `<small>${trackName}</small>`;
+  } else if (st === 2) {
+    $('race').innerHTML = `Finished<small>${trackName}</small>`;
   } else if (st === 1) {
-    $('race').innerHTML = `<small>${trackName}  ·  ${fb.laps} laps</small>`;
+    $('race').innerHTML = `<small>${trackName}  ·  ${fb.laps > 1 ? fb.laps + ' laps' : 'start to finish'}</small>`;
   } else {
-    $('race').innerHTML = trackName ? `<small>${trackName}${st === 0 ? '  ·  free driving' : ''}</small>` : '';
+    const wait = st === 0 && !practice ? (fb.host ? '  ·  you start the race' : '  ·  waiting for the start') : '';
+    $('race').innerHTML = trackName ? `<small>${trackName}${wait}</small>` : '';
   }
+  // place in the race, top right (the place you finished in, once over the line)
+  const place = fb.fin || fb.pos;
+  $('pos').innerHTML = !practice && (st === 1 || st === 2 || st === 3) && place
+    ? `${ordinal(place)}<small>/${fb.n}</small>` : '';
+  // top middle: laps to go as you cross the line, and the race-end countdown
+  let ban = '', warn = false;
+  if (st === 2 && fb.laps > 1 && !fb.fin) {
+    if (lastLap && fb.lap !== lastLap) bannerUntil = performance.now() + 3500;
+    if (performance.now() < bannerUntil) {
+      const left = fb.laps - fb.lap + 1;
+      ban = left === 1 ? 'Final lap!' : `${left} laps to go`;
+      warn = left === 1;
+    }
+  }
+  lastLap = st === 2 ? fb.lap : 0;
+  if (st === 2 && !fb.fin && fb.end >= 0) { ban = `Race ends in ${fb.end}`; warn = true; }
+  if (ban) $('banner').textContent = ban;
+  $('banner').classList.toggle('on', !!ban);
+  $('banner').classList.toggle('warn', warn);
   if (st === 1) big.textContent = fb.cd || '';
   else if (practice && st === 3) big.textContent = '';
   else if (st === 2 && fb.fin) { big.textContent = `You finished ${ordinal(fb.fin)}!`; big.classList.add('small'); }
   else if (st === 3) { big.textContent = fb.fin ? `${ordinal(fb.fin)} place` : 'Race over'; big.classList.add('small'); }
   else big.textContent = '';
-  // anyone can start the race from their phone, while free driving or after a race
-  $('startRace').classList.toggle('hidden', !!practice || !(st === 0 || st === 3));
+  // the race host (first driver in, still here) starts the race, on the grid or after a race
+  $('startRace').classList.toggle('hidden', !!practice || !fb.host || !(st === 0 || st === 3));
   $('startRace').textContent = st === 3 ? 'Race again' : 'Start race';
   $('driftBadge').classList.toggle('on', !!fb.d);
   const now = performance.now();
