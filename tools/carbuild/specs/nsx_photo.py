@@ -12,13 +12,36 @@ UP = '/mnt/user-data/uploads/'
 
 def _rear_cut(X, F, Z):
     """The old model's back (behind the rear wheel arches): cut away, modelled in parts()."""
-    return F < -1.60
+    return F < -1.55
 
 
 SPEC = {
     'base_cut': _rear_cut,
-    'base_cut_planes': [((0, 1.60, 0), (0, 1, 0))],
-    'base_parts': True,
+    'base_cut_planes': [((0, 1.55, 0), (0, 1, 0))],
+    # the back traced from the grey car's photos: its outline in the side and rear photos carved
+    # out of a block (no guessed shapes), the tunnel under the spoiler cut through, the photos
+    # baked on. Cameras from the photos themselves: side - wheelbase 2.53 m = 910 px (axles at
+    # x 338 / 1248), ground y 478; rear - the 330 mm plate = 188 px at the tail, the tyres' outer
+    # edges (1.81 m) = 923 px 0.78 m further on: 7.2 m away, k 4068; the band's top (0.878 m) at
+    # y 137 and the tyre bottoms at y 590 give the camera height.
+    'base_back': {
+        'photos': {
+            'side': {'file': UP + 'bae0744e-image.png',
+                     'cam': {'kind': 'side', 'dir': 1, 'D': 10.0, 'F': 0.009, 'Z': 0.633, 'kx': 3276.0, 'ky': 3276.0,
+                             'cu': 786.0, 'cv': 250.0}},
+            'rear': {'file': UP + '792c9daf-image.png',
+                     'cam': {'kind': 'rear', 'D': 9.21, 'Z': 0.779, 'k': 4068.0, 'cu': 546.5, 'cv': 192.9}},
+        },
+        'half_width': 0.95, 'f_min': -2.3, 'f_join': -1.55,
+        # the plan outline traced earlier (red car's photos, its tail at F -2.215) moved onto this
+        # car's tail (side photo: the bumper's back at x 22, F -2.113)
+        'plan_shift': 0.10, 'z_min': 0.22, 'z_max': 1.15, 'blend': 0.15,
+        # the opening under the spoiler, traced: rear photo x 240-853, y 148-192 (band underside to
+        # the lip) at the tail; side photo: the spoiler's top ends at x 195 (F -1.632)
+        'tunnel': {'x': 0.5425, 'z0': 0.781, 'z1': 0.858, 'f_front': -1.632},
+        'bake_with_these': True,
+        'paint': {'paint_luma_range': (0.30, 1.01), 'paint_sat': 0.3},
+    },
     'base_snap_skip': lambda X, F, Z: (F < -1.7) & (Z > 0.95),       # the wing
     'base_model': os.path.join(os.path.dirname(__file__), '..', 'base', 'nsx', 'model.gltf'),
     'photos': {
@@ -200,8 +223,7 @@ def _nsx_back(P):
 
 def parts(P, S):
     if S.get('base_model'):
-        _nsx_back(P)
-        return
+        return                                  # the back is traced (base_back)
     for sx in (1, -1):
         # door mirrors in body colour, where the side (F 0.52, Z 0.80) and front photos have them
         P.box((0.93 * sx, -0.52, 0.81), (0.15, 0.10, 0.12), 'paint', bevel=0.035)

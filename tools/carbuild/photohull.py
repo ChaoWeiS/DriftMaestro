@@ -453,7 +453,7 @@ def bake(S, body, tmp, size=2048):
     accm = np.zeros(n)
     wsum = np.zeros(n)
     power = S.get('blend_power', 2.5)
-    for name in ('side', 'front', 'rear'):
+    for name in [n for n in ('side', 'front', 'rear') if n in S['photos']]:
         P = S['photos'][name]
         cam = P['cam']
         img = cv2.cvtColor(cv2.imread(P['file']), cv2.COLOR_BGR2RGB).astype(np.float32)
@@ -825,6 +825,111 @@ def hull_patch(S, body, mats):
     bpy.context.view_layer.objects.active = body
     bpy.ops.object.join()
     print('hull patch: %d faces, %d in the slot' % (len(hme.polygons), nb))
+
+
+def back_trace(S, body, mats):
+    """A base model's back traced from photos (S['base_back']): the car's outline in each photo
+    (rembg cut-out) carved out of a block behind F f_join, so its shape is exactly the photos'
+    silhouettes; the tunnel under the spoiler (traced on the rear and side photos) cut through;
+    marching cubes, smoothed; joined to the old model by pulling its front edge onto the old
+    surface over the last few cm. Its faces are baked from those photos (force_photo)."""
+    import bpy, bmesh
+    from mathutils.bvhtree import BVHTree
+    from mathutils import Vector
+    from skimage import measure
+    import trimesh
+    B = S['base_back']
+    st = 0.01
+    xs = np.arange(-B['half_width'], B['half_width'] + 1e-6, st)
+    fs = np.arange(B['f_min'], B['f_join'] + 0.06 + 1e-6, st)
+    zs = np.arange(B['z_min'], B['z_max'] + 1e-6, st)
+    X, F, Z = np.meshgrid(xs, fs, zs, indexing='ij')
+    inside = np.ones(X.shape, bool)
+    for name, P in B['photos'].items():
+        m = load_mask(P['file'], P['cam'], P.get('cut', []))
+        H, W = m.shape
+        u, v = project(P['cam'], X, F, Z)
+        ui, vi = np.round(u).astype(int), np.round(v).astype(int)
+        ok = (ui >= 0) & (ui < W) & (vi >= 0) & (vi < H)
+        hit = np.zeros(X.shape, bool)
+        hit[ok] = m[vi[ok], ui[ok]]
+        inside &= hit | (vi >= H)                  # out of the frame is empty, but below it
+    if 'plan' in S:                                # no photo from above: the traced plan outline
+        from build import curve
+        sh = B.get('plan_shift', 0.0)
+        W_ = curve(S['plan'])
+        wf = np.array([W_(f - sh) for f in fs])
+        wlim = np.broadcast_to(wf[None, :, None], X.shape).copy()
+        for (z0, z1, pts) in S.get('plan_bands', []):
+            B_ = curve(pts)
+            flo, fhi = min(p_[0] for p_ in pts), max(p_[0] for p_ in pts)
+            wb = np.array([B_(f - sh) if flo <= f - sh <= fhi else 9.0 for f in fs])[None, :, None]
+            zz = zs[None, None, :]
+            s_ = np.clip(np.minimum((zz - (z0 - 0.06)) / 0.06, ((z1 + 0.06) - zz) / 0.06), 0, 1)
+            wlim = np.minimum(wlim, wlim * (1 - s_) + np.minimum(wlim, wb) * s_)
+        inside &= np.abs(X) <= wlim
+    t = B.get('tunnel')
+    if t:
+        # its outline seen from behind: a long opening with round ends (traced on the rear photo)
+        rr = (t['z1'] - t['z0']) / 2
+        zc = (t['z0'] + t['z1']) / 2
+        dx = np.maximum(np.abs(X) - (t['x'] - rr), 0)
+        stad = dx ** 2 + (Z - zc) ** 2 <= rr ** 2
+        inside &= ~(stad & (F < t['f_front']))
+    vol = np.pad(inside.astype(np.float32), 1)
+    vol = gaussian(vol, 0.8)
+    verts, faces, _, _ = measure.marching_cubes(vol, 0.5, spacing=(st, st, st))
+    verts -= st
+    verts += [xs[0], fs[0], zs[0]]
+    tm = trimesh.Trimesh(verts, faces, process=True)
+    trimesh.smoothing.filter_taubin(tm, lamb=0.5, nu=-0.53, iterations=10)
+    V = np.asarray(tm.vertices).copy()
+    # the join: the front few cm pulled onto the old model's surface
+    bvh = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
+    fj, blend = B['f_join'], B.get('blend', 0.15)
+    for i, (x, f, z) in enumerate(V):
+        w = np.clip((f - (fj - blend)) / blend, 0, 1)
+        if w <= 0:
+            continue
+        loc, nrm, idx, dist = bvh.find_nearest(Vector((x, -f, z)), 0.3)
+        if loc is None:
+            continue
+        V[i] = (1 - w) * V[i] + w * np.array([loc.x, -loc.y, loc.z])
+    hme = bpy.data.meshes.new('Back')
+    hme.from_pydata([(x, -f, z) for x, f, z in V], [], [tuple(int(i) for i in tr) for tr in np.asarray(tm.faces)])
+    hme.update()
+    hob = bpy.data.objects.new('Back', hme)
+    bpy.context.scene.collection.objects.link(hob)
+    bpy.context.view_layer.objects.active = hob
+    md = hob.modifiers.new('dec', 'DECIMATE')
+    md.ratio = min(1.0, B.get('faces', 9000) / max(len(hme.polygons), 1))
+    bpy.ops.object.modifier_apply(modifier=md.name)
+    bm = bmesh.new()
+    bm.from_mesh(hme)
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, -fj, 0), plane_no=(0, 1, 0))
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if -f.calc_center_median().y > fj], context='FACES')
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = body.data
+    bi = [m.name for m in me.materials].index('body')
+    hme.materials.clear()
+    for m in me.materials:
+        hme.materials.append(m)
+    for f in bm.faces:
+        f.material_index = bi
+        f.smooth = True
+    bm.to_mesh(hme)
+    bm.free()
+    fp = hme.attributes.new('force_photo', 'INT', 'FACE')
+    for i in range(len(hme.polygons)):
+        fp.data[i].value = 1
+    if 'old' in me.uv_layers and 'old' not in hme.uv_layers:
+        hme.uv_layers.new(name='old')
+    bpy.ops.object.select_all(action='DESELECT')
+    hob.select_set(True)
+    body.select_set(True)
+    bpy.context.view_layer.objects.active = body
+    bpy.ops.object.join()
+    print('back traced: %d faces' % len(hme.polygons))
 
 
 def base_regions(S, body, mats):
@@ -1241,8 +1346,17 @@ def main():
     else:
         if 'base_hull_region' in S:
             hull_patch(S, body, mats)
+        if 'base_back' in S:
+            back_trace(S, body, mats)
         base_regions(S, body, mats)
-        luma = bake(S, body, tmp)
+        if 'base_back' in S and S['base_back'].get('bake_with_these'):
+            Sb = dict(S)
+            Sb['photos'] = S['base_back']['photos']
+            Sb.pop('paint_hsv', None)
+            Sb.update(S['base_back'].get('paint', {}))
+            luma = bake(Sb, body, tmp)
+        else:
+            luma = bake(S, body, tmp)
         base_atlas(S, body, tmp, luma)
     ti.image = bpy.data.images.load(tmp + '/body_col.jpg')
     for p in me.polygons:
