@@ -486,7 +486,7 @@ func _make_car(car: DriftCar) -> Dictionary:
 	label.outline_size = 12
 	label.position = Vector3(0, 2.2, 0)
 	root.add_child(label)
-	var smoke: Array[CPUParticles3D] = []
+	var smoke: Array[GPUParticles3D] = []
 	for key in ["RL", "RR"]:
 		if wheels.has(key):
 			var ps := _make_smoke()
@@ -551,7 +551,7 @@ func _place_car(car: DriftCar, e: Dictionary) -> void:
 	var sliding := car.is_sliding() and car.speed > 5.0
 	var rear := ["RL", "RR"]
 	for k in (e.smoke as Array).size():
-		var ps := e.smoke[k] as CPUParticles3D
+		var ps := e.smoke[k] as GPUParticles3D
 		var wn := e.wheels[rear[k]].node as Node3D
 		ps.global_position = wn.global_position + Vector3(0, -0.15, 0)
 		ps.emitting = sliding
@@ -571,14 +571,18 @@ func _place_car(car: DriftCar, e: Dictionary) -> void:
 
 
 static var _smoke_mat: StandardMaterial3D
+static var _smoke_proc: ParticleProcessMaterial
 
 
-func _make_smoke() -> CPUParticles3D:
-	var ps := CPUParticles3D.new()
+## Tyre smoke for one rear wheel. GPU particles: the CPU ones drew their newest puffs as big
+## black discs in the Compatibility renderer.
+func _make_smoke() -> GPUParticles3D:
+	var ps := GPUParticles3D.new()
 	ps.emitting = false
 	ps.amount = 70
 	ps.lifetime = 1.4
 	ps.local_coords = false
+	ps.visibility_aabb = AABB(Vector3(-30, -5, -30), Vector3(60, 20, 60))
 	var q := QuadMesh.new()
 	q.size = Vector2(1.0, 1.0)
 	if _smoke_mat == null:
@@ -589,31 +593,102 @@ func _make_smoke() -> CPUParticles3D:
 		_smoke_mat.vertex_color_use_as_albedo = true
 		_smoke_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		_smoke_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var pm := ParticleProcessMaterial.new()
+		pm.direction = Vector3(0, 1, 0)
+		pm.spread = 60.0
+		pm.gravity = Vector3(0, 0.6, 0)
+		pm.initial_velocity_min = 0.6
+		pm.initial_velocity_max = 1.8
+		pm.damping_min = 0.5
+		pm.damping_max = 1.0
+		pm.scale_min = 1.3
+		pm.scale_max = 1.9
+		var grow := Curve.new()
+		grow.max_value = 4.0
+		grow.add_point(Vector2(0, 1.0))
+		grow.add_point(Vector2(1, 4.0))
+		var gt := CurveTexture.new()
+		gt.curve = grow
+		pm.scale_curve = gt
+		var fade := Gradient.new()
+		fade.set_color(0, Color(0.95, 0.95, 0.97, 0.75))
+		fade.set_color(1, Color(0.92, 0.92, 0.92, 0.0))
+		var ft := GradientTexture1D.new()
+		ft.gradient = fade
+		pm.color_ramp = ft
+		_smoke_proc = pm
 	q.material = _smoke_mat
-	ps.mesh = q
-	ps.direction = Vector3(0, 1, 0)
-	ps.spread = 60.0
-	ps.gravity = Vector3(0, 0.6, 0)
-	ps.initial_velocity_min = 0.6
-	ps.initial_velocity_max = 1.8
-	ps.damping_min = 0.5
-	ps.damping_max = 1.0
-	ps.scale_amount_min = 1.3
-	ps.scale_amount_max = 1.9
-	var grow := Curve.new()
-	grow.max_value = 4.0
-	grow.add_point(Vector2(0, 1.0))
-	grow.add_point(Vector2(1, 4.0))
-	ps.scale_amount_curve = grow
-	var fade := Gradient.new()
-	fade.set_color(0, Color(0.95, 0.95, 0.97, 0.75))
-	fade.set_color(1, Color(0.92, 0.92, 0.92, 0.0))
-	ps.color_ramp = fade
+	ps.draw_pass_1 = q
+	ps.process_material = _smoke_proc
 	ps.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return ps
 
 
 # ------------------------------------------------------------------ track
+
+static var _chequer_tex: ImageTexture
+
+
+## An arch over the start / finish line: two posts and a chequered banner, so the line is easy to
+## spot from every camera (the paint on the road alone is a thin strip from far away).
+func _start_gantry(pose: Transform2D, hw: float, y: float, both: bool, finish: bool) -> void:
+	if _chequer_tex == null:
+		var img := Image.create(64, 16, false, Image.FORMAT_RGB8)
+		for py in 16:
+			for px in 64:
+				var on := ((px / 8) + (py / 8)) % 2 == 0
+				img.set_pixel(px, py, Color(0.95, 0.95, 0.95) if on else Color(0.06, 0.06, 0.06))
+		_chequer_tex = ImageTexture.create_from_image(img)
+	var root := Node3D.new()
+	add_child(root)
+	var fwd := Vector3(pose.x.x, 0, pose.x.y)
+	var o := _g(pose.origin, y)
+	root.global_transform = Transform3D(Basis.looking_at(fwd, Vector3.UP), o)
+	var post_mat := StandardMaterial3D.new()
+	post_mat.albedo_color = Color(0.85, 0.86, 0.88)
+	post_mat.roughness = 0.6
+	var span := hw + 1.4
+	var height := 5.2
+	for sx: float in [-1.0, 1.0]:
+		var post := MeshInstance3D.new()
+		var pb := BoxMesh.new()
+		pb.size = Vector3(0.35, height, 0.35)
+		post.mesh = pb
+		post.material_override = post_mat
+		post.position = Vector3(sx * span, height / 2.0, 0)
+		root.add_child(post)
+	var banner := MeshInstance3D.new()
+	var bb := BoxMesh.new()
+	bb.size = Vector3(span * 2.0 + 0.35, 1.1, 0.3)
+	banner.mesh = bb
+	banner.material_override = post_mat
+	banner.position = Vector3(0, height - 0.55, 0)
+	root.add_child(banner)
+	# the chequers on both faces of the banner (squares about 0.5 m)
+	var w := span * 2.0
+	var cm := StandardMaterial3D.new()
+	cm.albedo_texture = _chequer_tex
+	cm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	cm.uv1_scale = Vector3(w / 0.5 / 8.0, 1.0, 1.0)
+	cm.roughness = 0.7
+	for face: float in [1.0, -1.0]:
+		var c := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(w, 1.0)
+		c.mesh = qm
+		c.material_override = cm
+		c.position = Vector3(0, height - 0.55, face * 0.16)
+		c.rotation.y = 0.0 if face > 0 else PI
+		root.add_child(c)
+	var label := Label3D.new()
+	label.text = "START / FINISH" if both else ("FINISH" if finish else "START")
+	label.font_size = 96
+	label.pixel_size = 0.01
+	label.outline_size = 18
+	label.modulate = Color(1.0, 0.85, 0.2)
+	label.position = Vector3(0, height + 0.45, 0)
+	label.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	root.add_child(label)
 
 func _build_track(t: Track) -> void:
 	track = t
@@ -698,6 +773,7 @@ func _build_track(t: Track) -> void:
 				var col := Color.WHITE if (k + row) % 2 == 0 else Color(0.07, 0.07, 0.07)
 				var a := pose.origin + side * (hw - k * sq) + dir * (row * sq)
 				_quad(paint, _g(a, y), _g(a + dir * sq, y), _g(a - side * sq + dir * sq, y), _g(a - side * sq, y), col)
+		_start_gantry(pose, hw, y, at == t.start_dist() and not t.open, lines.size() > 1 and at != t.start_dist())
 
 	var asphalt := StandardMaterial3D.new()
 	asphalt.albedo_color = Color(0.3, 0.31, 0.33)

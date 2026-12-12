@@ -56,7 +56,9 @@ var _end_label: Label               # "Race ends in 23"
 var _table: PanelContainer          # results
 var _table_box: CenterContainer     # keeps it in the middle of the screen
 var _options_btn: Button            # brings the buttons back mid-race (no Tab on a tablet)
-var _view_bar: HBoxContainer        # ◀ View: Leader · behind ▶ (while racing)
+var _view_bar: HBoxContainer        # < View: Leader · behind > (while racing)
+var _angle_bar: HBoxContainer       # Behind | Side | Front | Mixed (3D, while racing)
+var _angle_btns := {}
 var _view_label: Label
 var mode := ""                      # "", "single" or "multi"
 var view3d: View3D
@@ -978,6 +980,11 @@ func _update_hud() -> void:
 		_end_label.text = "Race ends in %d" % ceili(end_left)
 	_options_btn.visible = mode == "multi" and not chrome_visible and state != State.RESULTS
 	_view_bar.visible = mode == "multi" and state == State.RACE
+	_angle_bar.visible = _view_bar.visible and get("view3d") != null
+	if _angle_bar.visible:
+		var cur := director.angle_pick if director.angle_pick in _angle_btns else ""
+		for k in _angle_btns:
+			(_angle_btns[k] as Button).set_pressed_no_signal(k == cur)
 	if _view_bar.visible:
 		var txt := "View: " + director.mode_name()
 		if $Camera.manual:
@@ -1098,7 +1105,9 @@ func _build_controls() -> void:
 	_end_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
 	hud.add_child(_end_label)
 	_options_btn = Button.new()
-	_options_btn.text = "☰  Options"
+	# icons drawn here: the web build has no font fallback for ☰ ◀ ▶ (they showed as boxes)
+	_options_btn.text = "Menu"
+	_options_btn.icon = _ui_icon("menu")
 	_options_btn.focus_mode = Control.FOCUS_NONE
 	_options_btn.add_theme_font_size_override("font_size", 20)
 	_options_btn.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -1121,7 +1130,8 @@ func _build_controls() -> void:
 	_view_bar.visible = false
 	for step in [-1, 1]:
 		var b := Button.new()
-		b.text = "◀" if step < 0 else "▶"
+		b.icon = _ui_icon("left" if step < 0 else "right")
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size = Vector2(56, 52)
 		b.add_theme_font_size_override("font_size", 24)
@@ -1135,6 +1145,28 @@ func _build_controls() -> void:
 			_view_bar.add_child(_view_label)
 		_view_bar.add_child(b)
 	hud.add_child(_view_bar)
+	# the camera angle, one tap each (the Up / Down keys step through all of them)
+	_angle_bar = HBoxContainer.new()
+	_angle_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_angle_bar.offset_top = -136
+	_angle_bar.offset_bottom = -88
+	_angle_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_angle_bar.add_theme_constant_override("separation", 8)
+	_angle_bar.modulate.a = 0.8
+	_angle_bar.visible = false
+	for a in [["chase", "Behind"], ["side", "Side"], ["front", "Front"], ["", "Mixed"]]:
+		var ab := Button.new()
+		ab.text = a[1]
+		ab.toggle_mode = true
+		ab.focus_mode = Control.FOCUS_NONE
+		ab.custom_minimum_size = Vector2(96, 44)
+		ab.add_theme_font_size_override("font_size", 20)
+		ab.pressed.connect(func():
+			$Camera.manual = false
+			director.set_angle(a[0]))
+		_angle_bar.add_child(ab)
+		_angle_btns[a[0]] = ab
+	hud.add_child(_angle_bar)
 	_table_box = CenterContainer.new()
 	_table_box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_table_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1204,6 +1236,30 @@ func _step_view(step: int) -> void:
 func _step_angle(step: int) -> void:
 	$Camera.manual = false
 	director.step_angle(step)
+
+
+## A small white icon for a HUD button: "left", "right" (triangles) or "menu" (three bars).
+func _ui_icon(kind: String) -> ImageTexture:
+	var n := 28
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for y in n:
+		for x in n:
+			var a := 0.0
+			var fx := x + 0.5
+			var fy := y + 0.5
+			match kind:
+				"left", "right":
+					var u := fx if kind == "right" else n - fx      # tip at u = 22
+					var half := (22.0 - u) * 0.62                     # height shrinks to the tip
+					if u >= 7.0 and u <= 22.0:
+						a = clampf(half - absf(fy - n / 2.0) + 0.5, 0.0, 1.0)
+				"menu":
+					if fx >= 4 and fx <= n - 4:
+						for c in [8.0, 14.0, 20.0]:
+							a = maxf(a, clampf(1.75 - absf(fy - c) + 0.5, 0.0, 1.0))
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	return ImageTexture.create_from_image(img)
 
 
 ## A centred line of big outlined text, `at` of the way down the screen.

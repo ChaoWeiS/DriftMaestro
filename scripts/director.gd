@@ -112,16 +112,21 @@ func step_mode(step: int) -> void:
 	var list := modes()
 	var k := list.find(mode)
 	mode = list[posmod((k if k >= 0 else list.size() - 1) + step, list.size())]
-	angle_pick = ""
 	_spec_reset()
 
 
 ## One step along the camera angles for a chosen view (3D).
 func step_angle(step: int) -> void:
-	if mode == "auto":
-		return
 	var k := PICK_ANGLES.find(angle_pick if angle_pick != "" else _default_angle())
 	angle_pick = PICK_ANGLES[posmod(k + step, PICK_ANGLES.size())]
+
+
+## Fix the angle (the TV's Behind / Side / Front buttons), "" = mixed (each view's usual one, or
+## the director's random pick). Applies to the director's rotation too.
+func set_angle(a: String) -> void:
+	angle_pick = a
+	if mode == "auto" and shot.kind != "all":
+		shot.angle = a if a != "" else String(ANGLES.pick_random())
 
 
 func angle_name() -> String:
@@ -276,7 +281,9 @@ func _caption_for(role: String, ids: Array) -> String:
 func _set_shot(kind: String, ids: Array, cap: String, close := false) -> void:
 	var angles: Array = CLOSE_ANGLES if close else ANGLES
 	var angle := "top"
-	if kind != "all":
+	if kind != "all" and angle_pick != "":
+		angle = angle_pick
+	elif kind != "all":
 		angle = String(angles.pick_random())
 		if angle == _last_angle:
 			angle = String(angles.pick_random())
