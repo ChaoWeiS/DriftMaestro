@@ -546,8 +546,11 @@ def main():
         shutil.copy(tmp + '/paint_uv.png', out_dir + '/paint_uv.png')
         with open(os.path.join(out_dir, 'model.json'), 'w') as fh:
             fh.write('{"built": "tools/carbuild/photohull.py", "paint_luma": %.4f, "single_texture": false}\n' % luma)
-        bpy.ops.object.select_all(action='SELECT')
-        bpy.ops.export_scene.gltf(filepath=os.path.join(out_dir, 'model.gltf'), export_format='GLTF_SEPARATE',
+        bpy.ops.object.select_all(action='DESELECT')
+        for o in bpy.context.scene.objects:          # the car only: never a preview's floor, lamp, cameras
+            if o.type == 'MESH' and (o.name == 'Body' or o.name.startswith(('Wheel_', 'Brake_'))):
+                o.select_set(True)
+        bpy.ops.export_scene.gltf(filepath=os.path.join(out_dir, 'model.gltf'), export_format='GLTF_SEPARATE', use_selection=True,
                                   export_apply=True, export_yup=True, export_image_format='JPEG')
         print('saved', out_dir)
 

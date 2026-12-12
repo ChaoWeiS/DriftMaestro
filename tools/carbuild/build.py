@@ -714,8 +714,11 @@ def export(car):
             os.remove(os.path.join(d, fn))
     with open(os.path.join(d, 'model.json'), 'w') as fh:
         fh.write('{"built": "tools/carbuild"}\n')
-    bpy.ops.object.select_all(action='SELECT')
-    bpy.ops.export_scene.gltf(filepath=path, export_format='GLTF_SEPARATE', export_apply=True,
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in bpy.context.scene.objects:              # the car only: never a preview's floor, lamp, cameras
+        if o.type == 'MESH' and (o.name == 'Body' or o.name.startswith(('Wheel_', 'Brake_'))):
+            o.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=path, export_format='GLTF_SEPARATE', export_apply=True, use_selection=True,
                               export_yup=True, export_texcoords=False)
     print('saved', path)
 
