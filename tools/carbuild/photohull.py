@@ -868,6 +868,9 @@ def back_trace(S, body, mats):
             s_ = np.clip(np.minimum((zz - (z0 - 0.06)) / 0.06, ((z1 + 0.06) - zz) / 0.06), 0, 1)
             wlim = np.minimum(wlim, wlim * (1 - s_) + np.minimum(wlim, wb) * s_)
         inside &= np.abs(X) <= wlim
+    if 'fin_limit' in B:                           # the near fin's top line, traced (perspective-
+        w, zt = B['fin_limit'](X, F, Z)              # proof: the far fin shows higher in the photo)
+        inside &= ~((w > 0.5) & (Z > zt))
     t = B.get('tunnel')
     if t:
         # its outline seen from behind: a long opening with round ends (traced on the rear photo)

@@ -10,6 +10,33 @@ UP = '/mnt/user-data/uploads/'
 
 
 
+# the near rear fin's top, traced on the side photo (the owner's yellow line: x 63-378,
+# y 160-185 in bae0744e), put through the side camera at the fin (|X| 0.75): (F, Z)
+FIN_TOP = [(-2.032, 0.887), (-1.928, 0.881), (-1.764, 0.867), (-1.617, 0.848), (-1.482, 0.825),
+           (-1.363, 0.819), (-1.143, 0.817)]
+
+
+def fin_top(F):
+    f, z = zip(*FIN_TOP)
+    return np.interp(F, f, z, left=z[0], right=z[-1])
+
+
+def _fin_limit(X, F, Z, x0=0.56, x1=0.66, f_end=-1.10):
+    """How far a point sits above the fin line, faded in across |X| x0-x1 (the band between the
+    fins keeps the silhouette's height) and only behind f_end."""
+    w = np.clip((np.abs(X) - x0) / (x1 - x0), 0, 1) * (F < f_end)
+    return w, fin_top(F)
+
+
+def _old_fins(Q):
+    # the old model's rear fins brought down onto the traced fin line
+    X, F, Z = Q[:, 0], Q[:, 1], Q[:, 2]
+    w, zt = _fin_limit(X, F, Z)
+    Q = Q.copy()
+    Q[:, 2] = np.where(Z > zt, Z - (Z - zt) * w, Z)
+    return Q
+
+
 def _rear_cut(X, F, Z):
     """The old model's back (behind the rear wheel arches): cut away, modelled in parts()."""
     return F < -1.55
@@ -17,6 +44,7 @@ def _rear_cut(X, F, Z):
 
 SPEC = {
     'base_cut': _rear_cut,
+    'base_edit': _old_fins,
     'base_cut_planes': [((0, 1.55, 0), (0, 1, 0))],
     # the back traced from the grey car's photos: its outline in the side and rear photos carved
     # out of a block (no guessed shapes), the tunnel under the spoiler cut through, the photos
@@ -28,7 +56,8 @@ SPEC = {
         'photos': {
             'side': {'file': UP + 'bae0744e-image.png',
                      'cam': {'kind': 'side', 'dir': 1, 'D': 10.0, 'F': 0.009, 'Z': 0.633, 'kx': 3276.0, 'ky': 3276.0,
-                             'cu': 786.0, 'cv': 250.0}},
+                             'cu': 786.0, 'cv': 250.0},
+                     },
             'rear': {'file': UP + '792c9daf-image.png',
                      'cam': {'kind': 'rear', 'D': 9.21, 'Z': 0.779, 'k': 4068.0, 'cu': 546.5, 'cv': 192.9}},
         },
@@ -37,8 +66,9 @@ SPEC = {
         # car's tail (side photo: the bumper's back at x 22, F -2.113)
         'plan_shift': 0.10, 'z_min': 0.22, 'z_max': 1.15, 'blend': 0.15,
         # the opening under the spoiler, traced: rear photo x 240-853, y 148-192 (band underside to
-        # the lip) at the tail; side photo: the spoiler's top ends at x 195 (F -1.632)
+        # the lip) at the tail; side photo: the near fin's flat top ends at x 195 (F -1.632)
         'tunnel': {'x': 0.5425, 'z0': 0.781, 'z1': 0.858, 'f_front': -1.632},
+        'fin_limit': _fin_limit,
         'bake_with_these': True,
         'paint': {'paint_luma_range': (0.30, 1.01), 'paint_sat': 0.3},
     },
@@ -74,11 +104,11 @@ SPEC = {
     'well_inner': 0.45,
     'axle_front': 1.295, 'axle_rear': -1.235,
     'track_front': 0.755, 'track_rear': 0.765,
-    'wheel_r': 0.307,
-    'wheel': {'width': 0.235, 'rim_r': 0.21, 'spokes': 7, 'spoke_w': (0.045, 0.034), 'spoke_t': 0.028,
+    'wheel_r': 0.287,                    # the grey car's side photo: 103 px at 360 px/m
+    'wheel': {'width': 0.235, 'rim_r': 0.218, 'spokes': 7, 'spoke_w': (0.045, 0.034), 'spoke_t': 0.028,
               'dish': 0.035, 'hub_r': 0.06, 'calliper_deg': 20},
     'materials': {
-        'rim': ((0.12, 0.13, 0.15), 0.9, 0.3, (0, 0, 0), 0.0),
+        'rim': ((0.55, 0.56, 0.58), 0.9, 0.28, (0, 0, 0), 0.0),       # silver 7-spoke, as photographed
         'hub': ((0.08, 0.08, 0.09), 0.9, 0.35, (0, 0, 0), 0.0),
         'calliper': ((0.15, 0.15, 0.16), 0.6, 0.4, (0, 0, 0), 0.0),
     },
