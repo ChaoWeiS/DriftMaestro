@@ -3,6 +3,7 @@ Real size 4.43 x 1.81 x 1.17 m, wheelbase 2.53. The side photo shows the car's l
 to the left (dir -1). Front / rear placed by the dealer plate (0.33 m) and lip / roof heights.
 Red paint: the paint mask is by hue."""
 import math
+from carbuild import corner
 import numpy as np
 
 UP = '/mnt/user-data/uploads/'
@@ -22,8 +23,9 @@ SPEC = {
     },
     'front': 2.215, 'rear': -2.215, 'half_width': 0.95, 'height': 1.24,
     # corners through where both photos put the lamps: front (0.73, 2.04), rear (0.76, -2.10)
-    'plan': [(2.215, 0.45), (2.18, 0.60), (2.12, 0.69), (2.04, 0.74), (1.9, 0.80), (1.7, 0.86), (1.4, 0.90),
-             (-1.5, 0.905), (-1.8, 0.89), (-2.0, 0.83), (-2.10, 0.765), (-2.17, 0.69), (-2.215, 0.55)],
+    'plan': [(1.7, 0.86), (1.4, 0.9), (-1.5, 0.905), (-1.8, 0.89), (-2.0, 0.83), (-2.1, 0.765), (-2.17, 0.69), (-2.215, 0.55)] + corner(0.86, 1.88, 2.215, 1.5, 0.35),
+    # the nose at headlight height and up: through where both photos put the headlight ends: outer (0.725, 1.946), inner (0.425, 2.108); front u 172 / 340, side u 90 / 42
+    'plan_bands': [(0.33, 1.6, corner(0.725, 1.946, 2.213, 1.5, 0.10))],
     'faces': 32000,
     'arches': [(1.295, 0.345, 0.30), (-1.235, 0.37, 0.314)],
     'well_inner': 0.45,

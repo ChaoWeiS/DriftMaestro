@@ -2,6 +2,7 @@
 shots on a long lens: the side camera fits as near-orthographic (wheel centres, ground, roof,
 bumper tips), the front and rear ones are placed by the plate (0.33 m) and the roof's height."""
 import math
+from carbuild import corner
 import numpy as np
 
 UP = '/mnt/user-data/uploads/'
@@ -20,8 +21,9 @@ SPEC = {
                  'cut': [(40, 110, 105, 155), (510, 110, 575, 155)]},
     },
     'front': 2.12, 'rear': -2.085, 'half_width': 0.86, 'height': 1.40,
-    'plan': [(2.12, 0.60), (2.10, 0.70), (2.05, 0.77), (1.95, 0.80), (1.8, 0.8125), (-1.7, 0.8125),
-             (-1.9, 0.80), (-1.98, 0.78), (-2.04, 0.73), (-2.07, 0.66), (-2.085, 0.55)],
+    'plan': [(-1.7, 0.8125), (-1.9, 0.8), (-1.98, 0.78), (-2.04, 0.73), (-2.07, 0.66), (-2.085, 0.55)] + corner(0.80, 1.85, 2.12, 4.0, 0.45),
+    # the nose at headlight height and up: through where both photos put the corner lamp ends: (0.74, 1.877), (0.66, 2.07); front u 105 / 125, side u 730 / 765
+    'plan_bands': [(0.55, 1.6, corner(0.74, 1.877, 2.12, 4.0, 0.40))],
     'faces': 32000,
     'arches': [(1.26, 0.33, 0.30), (-1.14, 0.33, 0.30)],
     'well_inner': 0.42,

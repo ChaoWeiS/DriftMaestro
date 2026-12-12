@@ -2,6 +2,7 @@
 4.18 x 1.695 x 1.36 m, wheelbase 2.62. Side camera fitted to the wheels, ground, roof and bumper
 tips; front and rear placed by the dealer plate (0.33 m) and the lip / roof heights."""
 import math
+from carbuild import corner
 import numpy as np
 
 UP = '/mnt/user-data/uploads/'
@@ -19,8 +20,9 @@ SPEC = {
                  'cut': [(110, 235, 165, 305), (955, 232, 1015, 300)]},
     },
     'front': 2.09, 'rear': -2.09, 'half_width': 0.90, 'height': 1.42,
-    'plan': [(2.09, 0.55), (2.07, 0.68), (2.0, 0.77), (1.9, 0.82), (1.75, 0.845), (1.5, 0.8475),
-             (-1.75, 0.8475), (-1.9, 0.835), (-2.0, 0.80), (-2.07, 0.72), (-2.09, 0.62)],
+    'plan': [(-1.75, 0.8475), (-1.9, 0.835), (-2.0, 0.8), (-2.07, 0.72), (-2.09, 0.62)] + corner(0.84, 1.55, 2.09, 1.7, 0.30),
+    # the nose at headlight height and up: through where both photos put the headlight ends: outer (0.79, 1.60), inner (0.42, 1.94); front u 125 / 322, side u 1370 / 1480
+    'plan_bands': [(0.45, 1.6, corner(0.79, 1.60, 2.04, 1.7, 0.10))],
     'faces': 32000,
     'arches': [(1.23, 0.345, 0.30), (-1.39, 0.345, 0.30)],
     'well_inner': 0.45,

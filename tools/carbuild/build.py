@@ -522,6 +522,18 @@ def ellipse(cx, cz, rx, rz, n=32):
     return [(cx + rx * math.cos(2 * math.pi * k / n), cz + rz * math.sin(2 * math.pi * k / n)) for k in range(n)]
 
 
+def corner(x_out, f_out, f_tip, p=2.0, x_tip=0.0, n=10, sign=1):
+    """Plan-view outline of a rounded nose (sign 1) or tail (-1): full width x_out back at f_out,
+    curving in to x_tip at f_tip; p 2 is an ellipse, higher is squarer, lower more pointed."""
+    pts = []
+    for k in range(n + 1):
+        t = k / n
+        f = f_out + (f_tip - f_out) * t
+        x = x_tip + (x_out - x_tip) * max(1 - t ** p, 0) ** (1 / p)
+        pts.append((f, x))
+    return pts
+
+
 def poly(*pts, n=0):
     """A closed outline through the points, rounded with n extra points between each pair."""
     return catmull(list(pts), closed=True, n=n) if n else list(pts)

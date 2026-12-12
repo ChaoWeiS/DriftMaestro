@@ -3,6 +3,7 @@ the default 'gt' slot. Real size 4.463 x 1.941 x 1.246 m, wheelbase 2.51. Small 
 long lens: the side camera fits as near-orthographic; front and rear placed by the body's width
 and the splitter / roof heights."""
 import math
+from carbuild import corner
 import numpy as np
 
 UP = '/mnt/user-data/uploads/'
@@ -22,8 +23,9 @@ SPEC = {
     },
     'front': 2.2315, 'rear': -2.2315, 'half_width': 1.0, 'height': 1.30,
     # corners through the lamps both photos see: headlight (0.85, 1.9), tail light (0.87, -2.0)
-    'plan': [(2.2315, 0.45), (2.18, 0.62), (2.10, 0.75), (2.0, 0.82), (1.9, 0.86), (1.7, 0.92), (1.4, 0.97),
-             (-1.4, 0.97), (-1.8, 0.93), (-2.0, 0.87), (-2.1, 0.80), (-2.18, 0.68), (-2.2315, 0.50)],
+    'plan': [(1.4, 0.97), (-1.4, 0.97), (-1.8, 0.93), (-2.0, 0.87), (-2.1, 0.8), (-2.18, 0.68), (-2.2315, 0.5)] + corner(0.93, 1.70, 2.2315, 2.0, 0.35),
+    # the nose at headlight height and up: through where both photos put the headlight ends: outer (0.88, 1.71), inner (0.54, 2.09); front u 43 / 120, side u 702 / 768
+    'plan_bands': [(0.48, 1.6, corner(0.88, 1.71, 2.2315, 2.0, 0.20))],
     'faces': 32000,
     'arches': [(1.39, 0.367, 0.317), (-1.12, 0.375, 0.348)],
     'well_inner': 0.48,

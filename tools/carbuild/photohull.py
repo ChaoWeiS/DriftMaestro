@@ -105,7 +105,17 @@ def carve(S, step=0.01):
         from build import curve
         W_ = curve(S['plan'])
         wf = np.array([W_(f) for f in fs])
-        inside &= np.abs(X) <= wf[None, :, None]
+        wlim = np.broadcast_to(wf[None, :, None], X.shape).copy()
+        # from headlight height up the corners are cut further (where both photos put the
+        # lamps' ends); the bumper below keeps the wider outline. Blended over 6 cm
+        for (z0, z1, pts) in S.get('plan_bands', []):
+            B_ = curve(pts)
+            flo, fhi = min(p_[0] for p_ in pts), max(p_[0] for p_ in pts)
+            wb = np.array([B_(f) if flo <= f <= fhi else 9.0 for f in fs])[None, :, None]   # only along its stretch
+            zz = zs[None, None, :]
+            s_ = np.clip(np.minimum((zz - (z0 - 0.06)) / 0.06, ((z1 + 0.06) - zz) / 0.06), 0, 1)
+            wlim = np.minimum(wlim, wlim * (1 - s_) + np.minimum(wlim, wb) * s_)
+        inside &= np.abs(X) <= wlim
     inside &= (F >= S['rear']) & (F <= S['front'])
     # wheel arches, carved with the rest: (axle, radius, centre height), outboard of well_inner
     for (fa, r, zc) in S['arches']:

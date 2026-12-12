@@ -3,6 +3,7 @@
 front / rear placed by the dealer plate (0.33 m) and lip / roof heights. The hoop wing is cut out
 of the side outline and built as a part."""
 import math
+from carbuild import corner
 import numpy as np
 
 UP = '/mnt/user-data/uploads/'
@@ -23,8 +24,9 @@ SPEC = {
     },
     'front': 2.1475, 'rear': -2.1475, 'half_width': 0.92, 'height': 1.30,
     # corners through the lamps both photos see: headlight (0.72, 1.95), tail light (0.73, -1.9)
-    'plan': [(2.1475, 0.40), (2.10, 0.58), (2.03, 0.67), (1.95, 0.72), (1.8, 0.79), (1.6, 0.85), (1.4, 0.88),
-             (-1.4, 0.88), (-1.7, 0.86), (-1.85, 0.80), (-1.95, 0.74), (-2.05, 0.65), (-2.12, 0.54), (-2.1475, 0.42)],
+    'plan': [(1.8, 0.79), (1.6, 0.85), (1.4, 0.88), (-1.4, 0.88), (-1.7, 0.86), (-1.85, 0.8), (-1.95, 0.74), (-2.05, 0.65), (-2.12, 0.54), (-2.1475, 0.42)] + corner(0.80, 1.86, 2.1475, 2.0, 0.30),
+    # the nose at headlight height and up: through where both photos put the headlight ends: outer (0.733, 1.90), inner (0.456, 2.087); front u 145 / 300, side u 1500 / 1555
+    'plan_bands': [(0.4, 1.6, corner(0.733, 1.90, 2.1475, 2.0, 0.15))],
     'faces': 32000,
     'arches': [(1.337, 0.355, 0.32), (-1.087, 0.36, 0.32)],
     'well_inner': 0.45,
