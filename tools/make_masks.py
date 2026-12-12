@@ -42,6 +42,11 @@ else:
         h = np.where(h < hi + 30, h + 360, h); hi += 360
     in_hue = np.clip(1 - np.maximum(lo - h, h - hi) / 8, 0, 1)   # soft edges on the hue range
     mask = in_hue * np.clip((sat - min_sat) / 0.2, 0, 1) * np.clip((mx - 0.15) / 0.15, 0, 1) * alpha
+if '--rendered' in sys.argv and os.path.exists(os.path.join(d, 'paint_mask_render.png')):
+    # render_sprites.py drew the model's own paint mask: use it, not the colour guess
+    pm = np.asarray(Image.open(os.path.join(d, 'paint_mask_render.png')).convert('RGBA')).astype(np.float32) / 255
+    mask = pm[..., 0] * alpha
+    os.remove(os.path.join(d, 'paint_mask_render.png'))
 if '--no-windscreen' in sys.argv and os.path.exists(os.path.join(d, 'normal.png')):
     # leave out steeply forward-sloping surface (the windscreen) when glass and paint look alike;
     # works on a normal map that has had its blue flipped or not (only x is used)

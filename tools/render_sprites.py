@@ -49,7 +49,28 @@ for m in bpy.data.materials:
                 m.node_tree.links.remove(link)
             mt.default_value = 0.0
 meshes = [o for o in sc.objects if o.type == 'MESH']
-body_parts = [o for o in meshes if o.name not in wheels]
+
+# photo-built cars (a paint_uv.png beside the model): flat "paint" parts take the texture's own
+# paint colour, and bright paint (white cars) is rendered a little darker so the sprite keeps its
+# shading under the recolour instead of clipping to flat white
+_puv = os.path.join(os.path.dirname(src), 'paint_uv.png')
+_col = os.path.join(os.path.dirname(src), 'body_col.jpg')
+if os.path.exists(_puv) and os.path.exists(_col):
+    import numpy as np
+    from PIL import Image as _I
+    _m = np.asarray(_I.open(_puv).convert('L')) > 128
+    _c = np.asarray(_I.open(_col).convert('RGB').resize(_m.shape[::-1])).astype(np.float32) / 255
+    _lin = np.where(_c <= 0.04045, _c / 12.92, ((_c + 0.055) / 1.055) ** 2.4)
+    _med = np.median(_lin[_m], axis=0) if _m.any() else np.array([0.5, 0.5, 0.5])
+    for m in bpy.data.materials:
+        if m.name.split('.')[0] == 'paint' and m.use_nodes:
+            for nd in m.node_tree.nodes:
+                if nd.type == 'BSDF_PRINCIPLED':
+                    nd.inputs['Base Color'].default_value = (*_med, 1)
+    _l = float(_med @ np.array([0.2126, 0.7152, 0.0722]))
+    sc.view_settings.exposure = min(0.0, math.log2(0.42 / max(_l, 1e-3)))
+    print('paint colour', _med, 'exposure', sc.view_settings.exposure)
+body_parts = [o for o in meshes if o.name not in wheels and not o.name.startswith('Brake_')]
 
 def bounds(objs):
     pts = [o.matrix_world @ Vector(c) for o in objs for c in o.bound_box]
@@ -120,11 +141,41 @@ sc.render.dither_intensity = 0.0
 sc.view_settings.look = 'None'
 saved_vt = sc.view_settings.view_transform
 sc.view_settings.view_transform = 'Raw'          # store the numbers exactly, no display curve
+saved_exp = sc.view_settings.exposure; sc.view_settings.exposure = 0.0
 shoot(body_parts, os.path.join(out, 'normal.png'))
 sc.view_settings.view_transform = saved_vt
+sc.view_settings.exposure = saved_exp
 bpy.context.view_layer.material_override = None
 sc.cycles.samples, sc.cycles.use_denoising = saved_samples, saved_denoise
 
+# paint mask, same framing: for a model with a paint_uv.png next to it (the photo-built cars),
+# the textured surfaces show that mask, flat "paint" parts are white and everything else black.
+# make_masks.py --rendered then uses it instead of guessing the paint by colour.
+puv = os.path.join(os.path.dirname(src), 'paint_uv.png')
+if os.path.exists(puv):
+    pimg = bpy.data.images.load(puv); pimg.colorspace_settings.name = 'Non-Color'
+    def flat(name, v):
+        m = bpy.data.materials.new(name); m.use_nodes = True; t = m.node_tree; t.nodes.clear()
+        e = t.nodes.new('ShaderNodeEmission'); e.inputs['Color'].default_value = (v, v, v, 1)
+        o = t.nodes.new('ShaderNodeOutputMaterial'); t.links.new(e.outputs[0], o.inputs['Surface'])
+        return m
+    black, white = flat('mask_black', 0.0), flat('mask_white', 1.0)
+    tex_m = bpy.data.materials.new('mask_tex'); tex_m.use_nodes = True; t = tex_m.node_tree; t.nodes.clear()
+    ti = t.nodes.new('ShaderNodeTexImage'); ti.image = pimg
+    e = t.nodes.new('ShaderNodeEmission'); o = t.nodes.new('ShaderNodeOutputMaterial')
+    t.links.new(ti.outputs['Color'], e.inputs['Color']); t.links.new(e.outputs[0], o.inputs['Surface'])
+    for ob in body_parts:
+        for slot in ob.material_slots:
+            m = slot.material
+            textured = m and m.use_nodes and any(n.type == 'TEX_IMAGE' and n.image for n in m.node_tree.nodes)
+            slot.material = tex_m if textured else (white if m and m.name.split('.')[0] == 'paint' else black)
+    sc.cycles.samples = 8; sc.cycles.use_denoising = False
+    sc.view_settings.view_transform = 'Raw'; sc.view_settings.exposure = 0.0
+    shoot(body_parts, os.path.join(out, 'paint_mask_render.png'))
+    sc.view_settings.view_transform = saved_vt
+
+sc.view_settings.exposure = 0.0
+sc.cycles.samples, sc.cycles.use_denoising = saved_samples, saved_denoise
 # one wheel: a clean procedural tyre + rim matched to the model wheel's size,
 # so the visible edge is perfectly straight (AI-made rims have wobbly lips)
 wl = wheels['Wheel_FL']

@@ -25,6 +25,13 @@ SPEC = {
     # the nose at headlight height and up: through where both photos put the corner lamp ends: (0.74, 1.877), (0.66, 2.07); front u 105 / 125, side u 730 / 765
     'plan_bands': [(0.55, 1.6, corner(0.74, 1.877, 2.12, 4.0, 0.40))],
     'faces': 32000,
+    # the glass, traced on the photos (pixels)
+    'glass': {
+        'side': [[(110, 114), (170, 85), (240, 56), (308, 53), (300, 118), (115, 119)],
+                 [(324, 52), (436, 53), (491, 91), (519, 113), (519, 122), (316, 122)]],
+        'front': [[(196, 39), (351, 32), (501, 39), (518, 135), (351, 131), (148, 135)]],
+        'rear': [[(156, 38), (306, 32), (456, 38), (497, 123), (306, 125), (111, 123)]],
+    },
     'arches': [(1.26, 0.33, 0.30), (-1.14, 0.33, 0.30)],
     'well_inner': 0.42,
     'axle_front': 1.26, 'axle_rear': -1.14,
@@ -39,8 +46,8 @@ SPEC = {
     },
     'patches': {'paint': (238, 238, 236), 'black': (14, 14, 15), 'glass': (18, 20, 24)},
     # windscreen and hatch glass: white glare in the photos isn't paint
-    'rules': lambda X, F, Z, nX, nF, nZ: {'nopaint': (np.abs(X) < 0.62) & (nZ > 0.25) & (
-        ((F > 0.40) & (F < 0.82) & (Z > 0.93)) | ((F > -1.72) & (F < -0.55) & (Z > 1.0)))},
+    # (the glass is its own material now: no windscreen/hatch exception needed)
+    'rules': lambda X, F, Z, nX, nF, nZ: {},
     'low_black': 0.5,                   # the panda's black lower half, where no photo reaches
 }
 

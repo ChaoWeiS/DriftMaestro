@@ -27,6 +27,12 @@ SPEC = {
     # the nose at headlight height and up: through where both photos put the headlight ends: outer (0.88, 1.71), inner (0.54, 2.09); front u 43 / 120, side u 702 / 768
     'plan_bands': [(0.48, 1.6, corner(0.88, 1.71, 2.2315, 2.0, 0.20))],
     'faces': 32000,
+    # the glass, traced on the photos (pixels)
+    'glass': {
+        'side': [[(220, 60), (235, 38), (283, 25), (370, 22), (420, 33), (460, 52), (485, 70), (350, 73), (225, 72)]],
+        'front': [[(125, 42), (260, 37), (395, 42), (412, 97), (260, 100), (100, 97)]],
+        'rear': [[(140, 22), (280, 18), (420, 22), (440, 45), (430, 62), (280, 64), (135, 62), (125, 45)]],
+    },
     'arches': [(1.39, 0.367, 0.317), (-1.12, 0.375, 0.348)],
     'well_inner': 0.48,
     'axle_front': 1.39, 'axle_rear': -1.12,

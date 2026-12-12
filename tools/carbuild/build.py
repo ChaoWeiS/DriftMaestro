@@ -48,7 +48,10 @@ MATS = {
     'plate':      ((0.9, 0.9, 0.88), 0.0, 0.5, (0, 0, 0), 0.0),
     'tyre':       ((0.025, 0.025, 0.027), 0.0, 0.85, (0, 0, 0), 0.0),
     'disc':       ((0.3, 0.3, 0.31), 1.0, 0.45, (0, 0, 0), 0.0),
+    'cabin':      ((0.07, 0.07, 0.075), 0.0, 0.9, (0, 0, 0), 0.0),
+    'glass_tint': ((0.05, 0.07, 0.08), 0.0, 0.04, (0, 0, 0), 0.0),     # see-through: build.material
 }
+ALPHA = {'glass_tint': 0.42}
 
 
 def material(name, spec_mats):
@@ -64,6 +67,12 @@ def material(name, spec_mats):
     em = b.inputs.get('Emission Color') or b.inputs.get('Emission')
     em.default_value = (*emit, 1)
     b.inputs['Emission Strength'].default_value = strength
+    if name in ALPHA:                     # tinted glass: blended, exported as a glTF BLEND material
+        b.inputs['Alpha'].default_value = ALPHA[name]
+        if hasattr(m, 'surface_render_method'):
+            m.surface_render_method = 'BLENDED'
+        if hasattr(m, 'blend_method'):
+            m.blend_method = 'BLEND'
     return m
 
 

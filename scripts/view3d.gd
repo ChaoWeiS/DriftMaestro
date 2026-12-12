@@ -33,6 +33,7 @@ static var _model_cache := {}
 const LIFT := 0.12                  ## the road's surface above the track's height
 const VERGE := 3.5                  ## grass verge each side: from the road edge down to the ground
 const PROPS_SCENE := "res://assets/models/props/props.gltf"
+const SUSPENSION_LEAN := 0.35       ## the body's lean per radian of the car's _roll / _pitch
 const MAX_SPIN_STEP := 0.3          ## radians a wheel may turn per frame (more strobes)
 var _grass: StandardMaterial3D
 var _tg := {}                       # the terrain mesh's fine height grid (for ground heights)
@@ -520,7 +521,9 @@ func _place_car(car: DriftCar, e: Dictionary) -> void:
 	# body lean / dive / squat, about a point near the axles' height (wheels stay planted)
 	var roll: float = car.get("_roll")
 	var pitch: float = car.get("_pitch")
-	var lean := Basis.from_euler(Vector3(pitch * 1.4, 0.0, roll * 1.4))
+	# stiff suspension: at most ~2 deg of roll, ~1.6 of dive / squat (more and the wing tops
+	# drop below the tyres in a hard corner)
+	var lean := Basis.from_euler(Vector3(pitch * SUSPENSION_LEAN, 0.0, roll * SUSPENSION_LEAN))
 	var pivot := Vector3(0, 0.35, 0)
 	var parts: Array = e.parts
 	for k in parts.size():

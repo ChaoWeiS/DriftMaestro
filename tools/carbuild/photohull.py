@@ -275,6 +275,102 @@ def face_uvs(S, V, Fc, N, tiles, patches, size):
 
 # ------------------------------------------------------------------------------------------ main
 
+def cam_ray(cam, u, v):
+    """Camera centre and the ray through pixel (u, v), in car coordinates (X, F, Z)."""
+    k = cam['kind']
+    if k == 'side':
+        C = np.array([-cam['D'], cam['F'], cam['Z']])
+        r = np.array([1.0, cam.get('dir', 1) * (u - cam['cu']) / cam['kx'], -(v - cam['cv']) / cam['ky']])
+    elif k == 'front':
+        C = np.array([0.0, cam['D'], cam['Z']])
+        r = np.array([(u - cam['cu']) / cam['k'], -1.0, -(v - cam['cv']) / cam['k']])
+    else:
+        C = np.array([0.0, -cam['D'], cam['Z']])
+        r = np.array([-(u - cam['cu']) / cam['k'], 1.0, -(v - cam['cv']) / cam['k']])
+    return C, r
+
+
+def make_glass(S, body, mats):
+    import build
+    """The windows: the body is cut along the glass outlines traced on each photo (planes through
+    that photo's camera), the faces inside become tinted see-through glass, and a dark cabin shell
+    sits just inside so the tint shows a dim interior rather than an empty shell."""
+    import bpy, bmesh
+    from matplotlib.path import Path
+    G = S.get('glass')
+    if not G:
+        return
+    me = body.data
+    # cut the body along every outline edge (both sides for the side photo)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    for name, polys in G.items():
+        cam = S['photos'][name]['cam']
+        for poly in polys:
+            for a, b in zip(poly, poly[1:] + poly[:1]):
+                C, r1 = cam_ray(cam, *a)
+                _, r2 = cam_ray(cam, *b)
+                n = np.cross(r1, r2)
+                for sx in ((1, -1) if name == 'side' else (1,)):
+                    co = (C[0] * sx, -C[1], C[2])
+                    no = (n[0] * sx, -n[1], n[2])
+                    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=co, plane_no=no)
+    # faces inside an outline, facing that photo's camera: glass
+    if 'glass_tint' not in [m.name for m in me.materials]:
+        me.materials.append(build.material('glass_tint', mats))
+    gi = [m.name for m in me.materials].index('glass_tint')
+    paths = {name: [Path(np.array(poly, float)) for poly in polys] for name, polys in G.items()}
+    count = 0
+    for f in bm.faces:
+        c = f.calc_center_median()
+        X, F, Z = c.x, -c.y, c.z
+        nX, nF, nZ = f.normal.x, -f.normal.y, f.normal.z
+        for name, pl in paths.items():
+            cam = S['photos'][name]['cam']
+            if name == 'side':
+                if abs(nX) < 0.3:
+                    continue
+                u, v = project(cam, np.array(-abs(X)), np.array(F), np.array(Z))
+            else:
+                C, _ = cam_ray(cam, 0, 0)
+                d = C - np.array([X, F, Z])
+                if np.dot([nX, nF, nZ], d / np.linalg.norm(d)) < 0.2:
+                    continue
+                u, v = project(cam, np.array(X), np.array(F), np.array(Z))
+            if any(p_.contains_point((float(u), float(v))) for p_ in pl):
+                f.material_index = gi
+                count += 1
+                break
+    bm.to_mesh(me)
+    bm.free()
+    # the cabin: the body pulled in 5 cm with the windows left open and turned inside out, so
+    # through the glass you see a dark interior (floor, the far door, the roof lining) and, through
+    # the far window, whatever is beyond the car
+    cab = body.copy()
+    cab.data = me.copy()
+    cab.name = 'Cabin'
+    bpy.context.scene.collection.objects.link(cab)
+    bm = bmesh.new()
+    bm.from_mesh(cab.data)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index == gi], context='FACES')
+    bm.normal_update()
+    for v in bm.verts:
+        v.co -= v.normal * 0.05
+    bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    bm.to_mesh(cab.data)
+    bm.free()
+    md = cab.modifiers.new('dec', 'DECIMATE')
+    md.ratio = min(1.0, 5000 / max(len(cab.data.polygons), 1))
+    bpy.context.view_layer.objects.active = cab
+    bpy.ops.object.modifier_apply(modifier=md.name)
+    cab.data.materials.clear()
+    cab.data.materials.append(build.material('cabin', mats))
+    for p in cab.data.polygons:
+        p.material_index = 0
+        p.use_smooth = True
+    print('glass faces', count)
+
+
 def bake(S, body, tmp, size=2048):
     """The body's texture, texel by texel: each one's point on the car is looked up in every
     photo that sees it, blended by how squarely that camera sees it (and never from outside the
@@ -517,6 +613,7 @@ def main():
     me.set_sharp_from_angle(angle=math.radians(S.get('smooth_deg', 80)))
     tmp = '/tmp/carbuild_%s' % car
     os.makedirs(tmp, exist_ok=True)
+    make_glass(S, body, mats)
     luma = bake(S, body, tmp)
     ti.image = bpy.data.images.load(tmp + '/body_col.jpg')
     for p in me.polygons:
@@ -548,7 +645,7 @@ def main():
             fh.write('{"built": "tools/carbuild/photohull.py", "paint_luma": %.4f, "single_texture": false}\n' % luma)
         bpy.ops.object.select_all(action='DESELECT')
         for o in bpy.context.scene.objects:          # the car only: never a preview's floor, lamp, cameras
-            if o.type == 'MESH' and (o.name == 'Body' or o.name.startswith(('Wheel_', 'Brake_'))):
+            if o.type == 'MESH' and (o.name in ('Body', 'Cabin') or o.name.startswith(('Wheel_', 'Brake_'))):
                 o.select_set(True)
         bpy.ops.export_scene.gltf(filepath=os.path.join(out_dir, 'model.gltf'), export_format='GLTF_SEPARATE', use_selection=True,
                                   export_apply=True, export_yup=True, export_image_format='JPEG')
