@@ -3,6 +3,10 @@
 		"generator":"Khronos glTF Blender I/O v5.3.43",
 		"version":"2.0"
 	},
+	"extensionsUsed":[
+		"KHR_materials_clearcoat",
+		"KHR_materials_specular"
+	],
 	"scene":0,
 	"scenes":[
 		{
@@ -12,7 +16,12 @@
 				1,
 				2,
 				3,
-				4
+				4,
+				5,
+				6,
+				7,
+				8,
+				9
 			]
 		}
 	],
@@ -23,101 +32,204 @@
 		},
 		{
 			"mesh":1,
-			"name":"Wheel_FL",
+			"name":"Brake_FL",
 			"translation":[
-				0.7028143405914307,
-				0.33500000834465027,
-				1.3215147256851196
+				0.7400000095367432,
+				0.3199999928474426,
+				1.3370000123977661
 			]
 		},
 		{
 			"mesh":2,
-			"name":"Wheel_FR",
+			"name":"Brake_FR",
 			"translation":[
-				-0.7028143405914307,
-				0.33500000834465027,
-				1.3215147256851196
+				-0.7400000095367432,
+				0.3199999928474426,
+				1.3370000123977661
 			]
 		},
 		{
 			"mesh":3,
-			"name":"Wheel_RL",
+			"name":"Brake_RL",
 			"translation":[
-				0.7025861740112305,
-				0.33500000834465027,
-				-1.1201621294021606
+				0.7400000095367432,
+				0.3199999928474426,
+				-1.0870000123977661
 			]
 		},
 		{
 			"mesh":4,
+			"name":"Brake_RR",
+			"translation":[
+				-0.7400000095367432,
+				0.3199999928474426,
+				-1.0870000123977661
+			]
+		},
+		{
+			"mesh":5,
+			"name":"floor"
+		},
+		{
+			"mesh":6,
+			"name":"Wheel_FL",
+			"translation":[
+				0.7400000095367432,
+				0.3199999928474426,
+				1.3370000123977661
+			]
+		},
+		{
+			"mesh":7,
+			"name":"Wheel_FR",
+			"translation":[
+				-0.7400000095367432,
+				0.3199999928474426,
+				1.3370000123977661
+			]
+		},
+		{
+			"mesh":8,
+			"name":"Wheel_RL",
+			"translation":[
+				0.7400000095367432,
+				0.3199999928474426,
+				-1.0870000123977661
+			]
+		},
+		{
+			"mesh":9,
 			"name":"Wheel_RR",
 			"translation":[
-				-0.7025861740112305,
-				0.33500000834465027,
-				-1.1201621294021606
+				-0.7400000095367432,
+				0.3199999928474426,
+				-1.0870000123977661
 			]
 		}
 	],
 	"materials":[
 		{
 			"doubleSided":true,
-			"name":"Body_rt_mat",
+			"extensions":{
+				"KHR_materials_specular":{
+					"specularFactor":0.6000000238418579
+				}
+			},
+			"name":"body",
 			"pbrMetallicRoughness":{
 				"baseColorTexture":{
 					"index":0
 				},
 				"metallicFactor":0,
+				"roughnessFactor":0.5
+			}
+		},
+		{
+			"doubleSided":true,
+			"extensions":{
+				"KHR_materials_clearcoat":{
+					"clearcoatFactor":0.6000000238418579
+				}
+			},
+			"name":"paint",
+			"pbrMetallicRoughness":{
+				"baseColorFactor":[
+					0.019999999552965164,
+					0.07000000029802322,
+					0.3199999928474426,
+					1
+				],
+				"metallicFactor":0,
+				"roughnessFactor":0.2800000011920929
+			}
+		},
+		{
+			"doubleSided":true,
+			"name":"disc",
+			"pbrMetallicRoughness":{
+				"baseColorFactor":[
+					0.30000001192092896,
+					0.30000001192092896,
+					0.3100000023841858,
+					1
+				],
 				"roughnessFactor":0.44999998807907104
 			}
 		},
 		{
 			"doubleSided":true,
-			"name":"Wheel_FL_rt_mat",
+			"name":"calliper",
 			"pbrMetallicRoughness":{
-				"baseColorTexture":{
-					"index":1
-				},
+				"baseColorFactor":[
+					0.550000011920929,
+					0.03999999910593033,
+					0.029999999329447746,
+					1
+				],
+				"metallicFactor":0.4000000059604645,
+				"roughnessFactor":0.3499999940395355
+			}
+		},
+		{
+			"doubleSided":true,
+			"name":"floor",
+			"pbrMetallicRoughness":{
+				"baseColorFactor":[
+					0.3499999940395355,
+					0.3499999940395355,
+					0.36000001430511475,
+					1
+				],
 				"metallicFactor":0,
 				"roughnessFactor":0.800000011920929
 			}
 		},
 		{
 			"doubleSided":true,
-			"name":"Wheel_FR_rt_mat",
+			"name":"tyre",
 			"pbrMetallicRoughness":{
-				"baseColorTexture":{
-					"index":2
-				},
+				"baseColorFactor":[
+					0.02500000037252903,
+					0.02500000037252903,
+					0.027000000700354576,
+					1
+				],
 				"metallicFactor":0,
-				"roughnessFactor":0.800000011920929
+				"roughnessFactor":0.8500000238418579
 			}
 		},
 		{
 			"doubleSided":true,
-			"name":"Wheel_RL_rt_mat",
+			"name":"rim",
 			"pbrMetallicRoughness":{
-				"baseColorTexture":{
-					"index":3
-				},
-				"metallicFactor":0,
-				"roughnessFactor":0.800000011920929
+				"baseColorFactor":[
+					0.6200000047683716,
+					0.6299999952316284,
+					0.6499999761581421,
+					1
+				],
+				"metallicFactor":0.8999999761581421,
+				"roughnessFactor":0.25
 			}
 		},
 		{
 			"doubleSided":true,
-			"name":"Wheel_RR_rt_mat",
+			"name":"hub",
 			"pbrMetallicRoughness":{
-				"baseColorTexture":{
-					"index":4
-				},
-				"metallicFactor":0,
-				"roughnessFactor":0.800000011920929
+				"baseColorFactor":[
+					0.4000000059604645,
+					0.4000000059604645,
+					0.41999998688697815,
+					1
+				],
+				"metallicFactor":0.8999999761581421,
+				"roughnessFactor":0.30000001192092896
 			}
 		}
 	],
 	"meshes":[
 		{
-			"name":"Mesh.001",
+			"name":"Body",
 			"primitives":[
 				{
 					"attributes":{
@@ -127,12 +239,7 @@
 					},
 					"indices":3,
 					"material":0
-				}
-			]
-		},
-		{
-			"name":"Wheel_FL.001",
-			"primitives":[
+				},
 				{
 					"attributes":{
 						"POSITION":4,
@@ -145,44 +252,215 @@
 			]
 		},
 		{
-			"name":"Wheel_FR.001",
+			"name":"Brake_FL",
 			"primitives":[
 				{
 					"attributes":{
 						"POSITION":8,
-						"NORMAL":9,
-						"TEXCOORD_0":10
+						"NORMAL":9
 					},
-					"indices":11,
+					"indices":10,
 					"material":2
-				}
-			]
-		},
-		{
-			"name":"Wheel_RL.001",
-			"primitives":[
+				},
 				{
 					"attributes":{
-						"POSITION":12,
-						"NORMAL":13,
-						"TEXCOORD_0":14
+						"POSITION":11,
+						"NORMAL":12
 					},
-					"indices":15,
+					"indices":13,
 					"material":3
 				}
 			]
 		},
 		{
-			"name":"Wheel_RR.001",
+			"name":"Brake_FR",
 			"primitives":[
 				{
 					"attributes":{
-						"POSITION":16,
-						"NORMAL":17,
-						"TEXCOORD_0":18
+						"POSITION":14,
+						"NORMAL":15
 					},
-					"indices":19,
+					"indices":10,
+					"material":2
+				},
+				{
+					"attributes":{
+						"POSITION":16,
+						"NORMAL":17
+					},
+					"indices":13,
+					"material":3
+				}
+			]
+		},
+		{
+			"name":"Brake_RL",
+			"primitives":[
+				{
+					"attributes":{
+						"POSITION":18,
+						"NORMAL":19
+					},
+					"indices":10,
+					"material":2
+				},
+				{
+					"attributes":{
+						"POSITION":20,
+						"NORMAL":21
+					},
+					"indices":13,
+					"material":3
+				}
+			]
+		},
+		{
+			"name":"Brake_RR",
+			"primitives":[
+				{
+					"attributes":{
+						"POSITION":22,
+						"NORMAL":23
+					},
+					"indices":10,
+					"material":2
+				},
+				{
+					"attributes":{
+						"POSITION":24,
+						"NORMAL":25
+					},
+					"indices":13,
+					"material":3
+				}
+			]
+		},
+		{
+			"name":"floor",
+			"primitives":[
+				{
+					"attributes":{
+						"POSITION":26,
+						"NORMAL":27
+					},
+					"indices":28,
 					"material":4
+				}
+			]
+		},
+		{
+			"name":"Wheel_FL",
+			"primitives":[
+				{
+					"attributes":{
+						"POSITION":29,
+						"NORMAL":30
+					},
+					"indices":31,
+					"material":5
+				},
+				{
+					"attributes":{
+						"POSITION":32,
+						"NORMAL":33
+					},
+					"indices":34,
+					"material":6
+				},
+				{
+					"attributes":{
+						"POSITION":35,
+						"NORMAL":36
+					},
+					"indices":37,
+					"material":7
+				}
+			]
+		},
+		{
+			"name":"Wheel_FR",
+			"primitives":[
+				{
+					"attributes":{
+						"POSITION":38,
+						"NORMAL":39
+					},
+					"indices":40,
+					"material":5
+				},
+				{
+					"attributes":{
+						"POSITION":41,
+						"NORMAL":42
+					},
+					"indices":43,
+					"material":6
+				},
+				{
+					"attributes":{
+						"POSITION":44,
+						"NORMAL":45
+					},
+					"indices":46,
+					"material":7
+				}
+			]
+		},
+		{
+			"name":"Wheel_RL",
+			"primitives":[
+				{
+					"attributes":{
+						"POSITION":47,
+						"NORMAL":48
+					},
+					"indices":31,
+					"material":5
+				},
+				{
+					"attributes":{
+						"POSITION":49,
+						"NORMAL":50
+					},
+					"indices":34,
+					"material":6
+				},
+				{
+					"attributes":{
+						"POSITION":51,
+						"NORMAL":52
+					},
+					"indices":37,
+					"material":7
+				}
+			]
+		},
+		{
+			"name":"Wheel_RR",
+			"primitives":[
+				{
+					"attributes":{
+						"POSITION":53,
+						"NORMAL":54
+					},
+					"indices":40,
+					"material":5
+				},
+				{
+					"attributes":{
+						"POSITION":55,
+						"NORMAL":56
+					},
+					"indices":43,
+					"material":6
+				},
+				{
+					"attributes":{
+						"POSITION":57,
+						"NORMAL":58
+					},
+					"indices":46,
+					"material":7
 				}
 			]
 		}
@@ -191,22 +469,6 @@
 		{
 			"sampler":0,
 			"source":0
-		},
-		{
-			"sampler":0,
-			"source":1
-		},
-		{
-			"sampler":0,
-			"source":2
-		},
-		{
-			"sampler":0,
-			"source":3
-		},
-		{
-			"sampler":0,
-			"source":4
 		}
 	],
 	"images":[
@@ -214,320 +476,948 @@
 			"mimeType":"image/jpeg",
 			"name":"body_col",
 			"uri":"body_col.jpg"
-		},
-		{
-			"mimeType":"image/jpeg",
-			"name":"wheel_fl_col",
-			"uri":"wheel_fl_col.jpg"
-		},
-		{
-			"mimeType":"image/jpeg",
-			"name":"wheel_fr_col",
-			"uri":"wheel_fr_col.jpg"
-		},
-		{
-			"mimeType":"image/jpeg",
-			"name":"wheel_rl_col",
-			"uri":"wheel_rl_col.jpg"
-		},
-		{
-			"mimeType":"image/jpeg",
-			"name":"wheel_rr_col",
-			"uri":"wheel_rr_col.jpg"
 		}
 	],
 	"accessors":[
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":37742,
+			"count":21126,
 			"max":[
-				0.9477577805519104,
-				1.226593255996704,
-				2.1449999809265137
+				0.8750699162483215,
+				1.2406343221664429,
+				2.138742685317993
 			],
 			"min":[
-				-0.9477577805519104,
-				0.017161952331662178,
-				-2.1449999809265137
+				-0.8849928379058838,
+				0.0879792869091034,
+				-2.139472723007202
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":37742,
+			"count":21126,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5126,
-			"count":37742,
+			"count":21126,
 			"type":"VEC2"
 		},
 		{
 			"bufferView":3,
 			"componentType":5123,
-			"count":150000,
+			"count":107028,
 			"type":"SCALAR"
 		},
 		{
 			"bufferView":4,
 			"componentType":5126,
-			"count":3663,
+			"count":206,
 			"max":[
-				0.2138751745223999,
-				0.3490249216556549,
-				0.33638596534729004
+				1,
+				1.031999945640564,
+				0.6100000143051147
 			],
 			"min":[
-				-0.1717093586921692,
-				-0.3339453637599945,
-				-0.3384670615196228
+				-1,
+				0.8399999737739563,
+				-1.9700000286102295
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":5,
 			"componentType":5126,
-			"count":3663,
+			"count":206,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":6,
 			"componentType":5126,
-			"count":3663,
+			"count":206,
 			"type":"VEC2"
 		},
 		{
 			"bufferView":7,
 			"componentType":5123,
-			"count":7485,
+			"count":768,
 			"type":"SCALAR"
 		},
 		{
 			"bufferView":8,
 			"componentType":5126,
-			"count":3732,
+			"count":136,
 			"max":[
-				0.1714685559272766,
-				0.3490249216556549,
-				0.33638614416122437
+				0.05700000002980232,
+				0.10760338604450226,
+				0.1784275770187378
 			],
 			"min":[
-				-0.21445415914058685,
-				-0.3339003920555115,
-				-0.33846697211265564
+				0.00699999276548624,
+				-0.17599999904632568,
+				-0.17599999904632568
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":9,
 			"componentType":5126,
-			"count":3732,
+			"count":136,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":10,
-			"componentType":5126,
-			"count":3732,
-			"type":"VEC2"
+			"componentType":5123,
+			"count":204,
+			"type":"SCALAR"
 		},
 		{
 			"bufferView":11,
-			"componentType":5123,
-			"count":7485,
-			"type":"SCALAR"
+			"componentType":5126,
+			"count":152,
+			"max":[
+				0.05700000002980232,
+				0.17599999904632568,
+				0.1784275770187378
+			],
+			"min":[
+				0.006999987177550793,
+				-0.17599999904632568,
+				-0.17599999904632568
+			],
+			"type":"VEC3"
 		},
 		{
 			"bufferView":12,
 			"componentType":5126,
-			"count":3490,
-			"max":[
-				0.15433162450790405,
-				0.3082362413406372,
-				0.3197953701019287
-			],
-			"min":[
-				-0.15983664989471436,
-				-0.33400964736938477,
-				-0.3209405243396759
-			],
+			"count":152,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":13,
-			"componentType":5126,
-			"count":3490,
-			"type":"VEC3"
+			"componentType":5123,
+			"count":300,
+			"type":"SCALAR"
 		},
 		{
 			"bufferView":14,
 			"componentType":5126,
-			"count":3490,
-			"type":"VEC2"
+			"count":136,
+			"max":[
+				-0.006999987177550793,
+				0.10760338604450226,
+				0.1784275770187378
+			],
+			"min":[
+				-0.05700000002980232,
+				-0.17599999904632568,
+				-0.17599999904632568
+			],
+			"type":"VEC3"
 		},
 		{
 			"bufferView":15,
-			"componentType":5123,
-			"count":7488,
-			"type":"SCALAR"
+			"componentType":5126,
+			"count":136,
+			"type":"VEC3"
 		},
 		{
 			"bufferView":16,
 			"componentType":5126,
-			"count":3507,
+			"count":152,
 			"max":[
-				0.16138619184494019,
-				0.30824223160743713,
-				0.31979531049728394
+				-0.006999987177550793,
+				0.17599999904632568,
+				0.1784275770187378
 			],
 			"min":[
-				-0.15220856666564941,
-				-0.3339301347732544,
-				-0.3209403157234192
+				-0.05700000002980232,
+				-0.17599999904632568,
+				-0.17599999904632568
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":17,
 			"componentType":5126,
-			"count":3507,
+			"count":152,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":18,
 			"componentType":5126,
-			"count":3507,
-			"type":"VEC2"
+			"count":136,
+			"max":[
+				0.05700000002980232,
+				0.10760338604450226,
+				0.1784275770187378
+			],
+			"min":[
+				0.00699999276548624,
+				-0.17599999904632568,
+				-0.17599999904632568
+			],
+			"type":"VEC3"
 		},
 		{
 			"bufferView":19,
+			"componentType":5126,
+			"count":136,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":20,
+			"componentType":5126,
+			"count":152,
+			"max":[
+				0.05700000002980232,
+				0.17599999904632568,
+				0.1784275770187378
+			],
+			"min":[
+				0.006999987177550793,
+				-0.17599999904632568,
+				-0.17599999904632568
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":21,
+			"componentType":5126,
+			"count":152,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":22,
+			"componentType":5126,
+			"count":136,
+			"max":[
+				-0.006999987177550793,
+				0.10760338604450226,
+				0.1784275770187378
+			],
+			"min":[
+				-0.05700000002980232,
+				-0.17599999904632568,
+				-0.17599999904632568
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":23,
+			"componentType":5126,
+			"count":136,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":24,
+			"componentType":5126,
+			"count":152,
+			"max":[
+				-0.006999987177550793,
+				0.17599999904632568,
+				0.1784275770187378
+			],
+			"min":[
+				-0.05700000002980232,
+				-0.17599999904632568,
+				-0.17599999904632568
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":25,
+			"componentType":5126,
+			"count":152,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":26,
+			"componentType":5126,
+			"count":4,
+			"max":[
+				30,
+				0,
+				30
+			],
+			"min":[
+				-30,
+				0,
+				-30
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":27,
+			"componentType":5126,
+			"count":4,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":28,
 			"componentType":5123,
-			"count":7485,
+			"count":6,
 			"type":"SCALAR"
+		},
+		{
+			"bufferView":29,
+			"componentType":5126,
+			"count":384,
+			"max":[
+				0.11749999970197678,
+				0.3199999928474426,
+				0.3199999928474426
+			],
+			"min":[
+				-0.11749999970197678,
+				-0.3199999928474426,
+				-0.3199999928474426
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":30,
+			"componentType":5126,
+			"count":384,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":31,
+			"componentType":5123,
+			"count":2016,
+			"type":"SCALAR"
+		},
+		{
+			"bufferView":32,
+			"componentType":5126,
+			"count":792,
+			"max":[
+				0.10949999839067459,
+				0.22200000286102295,
+				0.22200000286102295
+			],
+			"min":[
+				-0.09749999642372131,
+				-0.22200000286102295,
+				-0.22200000286102295
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":33,
+			"componentType":5126,
+			"count":792,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":34,
+			"componentType":5123,
+			"count":1332,
+			"type":"SCALAR"
+		},
+		{
+			"bufferView":35,
+			"componentType":5126,
+			"count":144,
+			"max":[
+				0.09449999779462814,
+				0.06499999761581421,
+				0.06499999761581421
+			],
+			"min":[
+				0.06449998915195465,
+				-0.06499999761581421,
+				-0.06499999761581421
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":36,
+			"componentType":5126,
+			"count":144,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":37,
+			"componentType":5123,
+			"count":276,
+			"type":"SCALAR"
+		},
+		{
+			"bufferView":38,
+			"componentType":5126,
+			"count":384,
+			"max":[
+				0.11749999970197678,
+				0.3199999928474426,
+				0.3199999928474426
+			],
+			"min":[
+				-0.11749999970197678,
+				-0.3199999928474426,
+				-0.3199999928474426
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":39,
+			"componentType":5126,
+			"count":384,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":40,
+			"componentType":5123,
+			"count":2016,
+			"type":"SCALAR"
+		},
+		{
+			"bufferView":41,
+			"componentType":5126,
+			"count":792,
+			"max":[
+				0.09749999642372131,
+				0.22200000286102295,
+				0.22200000286102295
+			],
+			"min":[
+				-0.10949999839067459,
+				-0.22200000286102295,
+				-0.22200000286102295
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":42,
+			"componentType":5126,
+			"count":792,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":43,
+			"componentType":5123,
+			"count":1332,
+			"type":"SCALAR"
+		},
+		{
+			"bufferView":44,
+			"componentType":5126,
+			"count":144,
+			"max":[
+				-0.06449999660253525,
+				0.06499999761581421,
+				0.06499999761581421
+			],
+			"min":[
+				-0.09449999779462814,
+				-0.06499999761581421,
+				-0.06499999761581421
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":45,
+			"componentType":5126,
+			"count":144,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":46,
+			"componentType":5123,
+			"count":276,
+			"type":"SCALAR"
+		},
+		{
+			"bufferView":47,
+			"componentType":5126,
+			"count":384,
+			"max":[
+				0.11749999970197678,
+				0.3199999928474426,
+				0.3199999928474426
+			],
+			"min":[
+				-0.11749999970197678,
+				-0.3199999928474426,
+				-0.3199999928474426
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":48,
+			"componentType":5126,
+			"count":384,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":49,
+			"componentType":5126,
+			"count":792,
+			"max":[
+				0.10949999839067459,
+				0.22200000286102295,
+				0.22200000286102295
+			],
+			"min":[
+				-0.09749999642372131,
+				-0.22200000286102295,
+				-0.22200000286102295
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":50,
+			"componentType":5126,
+			"count":792,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":51,
+			"componentType":5126,
+			"count":144,
+			"max":[
+				0.09449999779462814,
+				0.06499999761581421,
+				0.06499999761581421
+			],
+			"min":[
+				0.06449998915195465,
+				-0.06499999761581421,
+				-0.06499999761581421
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":52,
+			"componentType":5126,
+			"count":144,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":53,
+			"componentType":5126,
+			"count":384,
+			"max":[
+				0.11749999970197678,
+				0.3199999928474426,
+				0.3199999928474426
+			],
+			"min":[
+				-0.11749999970197678,
+				-0.3199999928474426,
+				-0.3199999928474426
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":54,
+			"componentType":5126,
+			"count":384,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":55,
+			"componentType":5126,
+			"count":792,
+			"max":[
+				0.09749999642372131,
+				0.22200000286102295,
+				0.22200000286102295
+			],
+			"min":[
+				-0.10949999839067459,
+				-0.22200000286102295,
+				-0.22200000286102295
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":56,
+			"componentType":5126,
+			"count":792,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":57,
+			"componentType":5126,
+			"count":144,
+			"max":[
+				-0.06449999660253525,
+				0.06499999761581421,
+				0.06499999761581421
+			],
+			"min":[
+				-0.09449999779462814,
+				-0.06499999761581421,
+				-0.06499999761581421
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":58,
+			"componentType":5126,
+			"count":144,
+			"type":"VEC3"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":452904,
+			"byteLength":253512,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":452904,
-			"byteOffset":452904,
+			"byteLength":253512,
+			"byteOffset":253512,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":301936,
-			"byteOffset":905808,
+			"byteLength":169008,
+			"byteOffset":507024,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":300000,
-			"byteOffset":1207744,
+			"byteLength":214056,
+			"byteOffset":676032,
 			"target":34963
 		},
 		{
 			"buffer":0,
-			"byteLength":43956,
-			"byteOffset":1507744,
+			"byteLength":2472,
+			"byteOffset":890088,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":43956,
-			"byteOffset":1551700,
+			"byteLength":2472,
+			"byteOffset":892560,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":29304,
-			"byteOffset":1595656,
+			"byteLength":1648,
+			"byteOffset":895032,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":14970,
-			"byteOffset":1624960,
+			"byteLength":1536,
+			"byteOffset":896680,
 			"target":34963
 		},
 		{
 			"buffer":0,
-			"byteLength":44784,
-			"byteOffset":1639932,
+			"byteLength":1632,
+			"byteOffset":898216,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":44784,
-			"byteOffset":1684716,
+			"byteLength":1632,
+			"byteOffset":899848,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":29856,
-			"byteOffset":1729500,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":14970,
-			"byteOffset":1759356,
+			"byteLength":408,
+			"byteOffset":901480,
 			"target":34963
 		},
 		{
 			"buffer":0,
-			"byteLength":41880,
-			"byteOffset":1774328,
+			"byteLength":1824,
+			"byteOffset":901888,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":41880,
-			"byteOffset":1816208,
+			"byteLength":1824,
+			"byteOffset":903712,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":27920,
-			"byteOffset":1858088,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":14976,
-			"byteOffset":1886008,
+			"byteLength":600,
+			"byteOffset":905536,
 			"target":34963
 		},
 		{
 			"buffer":0,
-			"byteLength":42084,
-			"byteOffset":1900984,
+			"byteLength":1632,
+			"byteOffset":906136,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":42084,
-			"byteOffset":1943068,
+			"byteLength":1632,
+			"byteOffset":907768,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":28056,
-			"byteOffset":1985152,
+			"byteLength":1824,
+			"byteOffset":909400,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":14970,
-			"byteOffset":2013208,
+			"byteLength":1824,
+			"byteOffset":911224,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":1632,
+			"byteOffset":913048,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":1632,
+			"byteOffset":914680,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":1824,
+			"byteOffset":916312,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":1824,
+			"byteOffset":918136,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":1632,
+			"byteOffset":919960,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":1632,
+			"byteOffset":921592,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":1824,
+			"byteOffset":923224,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":1824,
+			"byteOffset":925048,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":48,
+			"byteOffset":926872,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":48,
+			"byteOffset":926920,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":12,
+			"byteOffset":926968,
 			"target":34963
+		},
+		{
+			"buffer":0,
+			"byteLength":4608,
+			"byteOffset":926980,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":4608,
+			"byteOffset":931588,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":4032,
+			"byteOffset":936196,
+			"target":34963
+		},
+		{
+			"buffer":0,
+			"byteLength":9504,
+			"byteOffset":940228,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":9504,
+			"byteOffset":949732,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":2664,
+			"byteOffset":959236,
+			"target":34963
+		},
+		{
+			"buffer":0,
+			"byteLength":1728,
+			"byteOffset":961900,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":1728,
+			"byteOffset":963628,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":552,
+			"byteOffset":965356,
+			"target":34963
+		},
+		{
+			"buffer":0,
+			"byteLength":4608,
+			"byteOffset":965908,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":4608,
+			"byteOffset":970516,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":4032,
+			"byteOffset":975124,
+			"target":34963
+		},
+		{
+			"buffer":0,
+			"byteLength":9504,
+			"byteOffset":979156,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":9504,
+			"byteOffset":988660,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":2664,
+			"byteOffset":998164,
+			"target":34963
+		},
+		{
+			"buffer":0,
+			"byteLength":1728,
+			"byteOffset":1000828,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":1728,
+			"byteOffset":1002556,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":552,
+			"byteOffset":1004284,
+			"target":34963
+		},
+		{
+			"buffer":0,
+			"byteLength":4608,
+			"byteOffset":1004836,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":4608,
+			"byteOffset":1009444,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":9504,
+			"byteOffset":1014052,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":9504,
+			"byteOffset":1023556,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":1728,
+			"byteOffset":1033060,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":1728,
+			"byteOffset":1034788,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":4608,
+			"byteOffset":1036516,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":4608,
+			"byteOffset":1041124,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":9504,
+			"byteOffset":1045732,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":9504,
+			"byteOffset":1055236,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":1728,
+			"byteOffset":1064740,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":1728,
+			"byteOffset":1066468,
+			"target":34962
 		}
 	],
 	"samplers":[
@@ -538,7 +1428,7 @@
 	],
 	"buffers":[
 		{
-			"byteLength":2028180,
+			"byteLength":1068196,
 			"uri":"model.bin"
 		}
 	]

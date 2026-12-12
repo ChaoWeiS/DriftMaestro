@@ -16,11 +16,12 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 
 MATS = {
     # name: (base colour, metallic, roughness, emission colour, emission strength)
-    'tail_red':   ((0.70, 0.02, 0.02), 0.0, 0.25, (0.9, 0.03, 0.02), 1.2),
+    'tail_red':   ((0.62, 0.02, 0.02), 0.0, 0.25, (0.9, 0.03, 0.02), 0.7),
     'tail_dark':  ((0.25, 0.01, 0.01), 0.0, 0.35, (0, 0, 0), 0.0),
     'tail_light': ((0.95, 0.18, 0.12), 0.0, 0.2, (1.0, 0.12, 0.08), 1.6),
     'amber':      ((0.95, 0.45, 0.05), 0.0, 0.25, (0.9, 0.35, 0.02), 1.0),
     'clear':      ((0.85, 0.86, 0.88), 0.2, 0.15, (0, 0, 0), 0.0),
+    'smoke':      ((0.05, 0.02, 0.02), 0.3, 0.12, (0, 0, 0), 0.0),     # smoked tail-light lens
     'plate':      ((0.92, 0.92, 0.9), 0.0, 0.5, (0, 0, 0), 0.0),
     'black':      ((0.035, 0.035, 0.04), 0.0, 0.6, (0, 0, 0), 0.0),
     'chrome':     ((0.85, 0.85, 0.88), 1.0, 0.18, (0, 0, 0), 0.0),
@@ -31,6 +32,7 @@ MATS = {
 # x: + is the car's left (the viewer's left, seen from behind). 'paint' parts cover something of
 # the source model's in the car's own colour.
 # kind: disc (r), rect (w, h), ring (rx, rz, thickness): an oval tube end (exhaust);
+# box ('box', x, y, z, w, d, h, material): a block at a set place (wings, spoilers, stands);
 # repaint (x0, x1, z0, z1): body faces facing that way with their middle in the box become plain
 # paint in the body texture (and paint_uv.png), for something of the source's that shouldn't be there
 SPECS = {
@@ -61,6 +63,83 @@ SPECS = {
         ('rect', 'rear', -0.58, 0.30, 0.32, 0.17, 'black', 0.05),
         ('ring', 'rear', 0.43, 0.25, 0.13, 0.072, 0.022, 'chrome', 0.06),
         ('disc', 'rear', 0.43, 0.25, 0.10, 'black', 0.065),
+    ],
+    # AE86 Trueno: a black band across the back with the red lights in it (a small bright square
+    # inside each), amber at the outer ends, the plate in the middle, a black bumper below and a
+    # small round exhaust on the left
+    'ae86': [
+        ('rect', 'rear', 0.0, 0.865, 1.50, 0.175, 'black', 0.02),
+        ('rect', 'rear', 0.47, 0.865, 0.36, 0.125, 'tail_red', 0.08),
+        ('rect', 'rear', -0.47, 0.865, 0.36, 0.125, 'tail_red', 0.08),
+        ('rect', 'rear', 0.40, 0.86, 0.07, 0.06, 'tail_light', 0.088),
+        ('rect', 'rear', -0.40, 0.86, 0.07, 0.06, 'tail_light', 0.088),
+        ('rect', 'rear', 0.69, 0.865, 0.11, 0.125, 'amber', 0.08),
+        ('rect', 'rear', -0.69, 0.865, 0.11, 0.125, 'amber', 0.08),
+        ('rect', 'rear', 0.0, 0.80, 0.30, 0.15, 'plate', 0.06),
+        ('rect', 'rear', 0.52, 0.50, 0.40, 0.22, 'black', 0.04),
+        ('rect', 'rear', 0.17, 0.50, 0.34, 0.22, 'black', 0.04),
+        ('rect', 'rear', -0.17, 0.50, 0.34, 0.22, 'black', 0.04),
+        ('rect', 'rear', -0.52, 0.50, 0.40, 0.22, 'black', 0.04),
+        ('ring', 'rear', 0.42, 0.33, 0.048, 0.048, 0.012, 'chrome', 0.07),
+        ('disc', 'rear', 0.42, 0.33, 0.036, 'black', 0.075),
+    ],
+    # NSX: the smoked full-width light bar (two square lights by the middle), a black wing on
+    # stands across the back deck, the plate above a black lower bumper, two twin exhausts
+    'nsx': [
+        ('rect', 'rear', 0.0, 0.825, 1.64, 0.12, 'smoke', 0.03),
+        ('rect', 'rear', 0.46, 0.825, 0.56, 0.085, 'tail_red', 0.05),
+        ('rect', 'rear', -0.46, 0.825, 0.56, 0.085, 'tail_red', 0.05),
+        ('rect', 'rear', 0.0, 0.825, 0.24, 0.085, 'tail_red', 0.05),
+        ('rect', 'rear', 0.17, 0.825, 0.09, 0.075, 'tail_light', 0.058),
+        ('rect', 'rear', -0.17, 0.825, 0.09, 0.075, 'tail_light', 0.058),
+        ('rect', 'rear', 0.0, 0.58, 0.30, 0.15, 'plate', 0.04),
+        ('rect', 'rear', 0.52, 0.42, 0.50, 0.15, 'black', 0.04),
+        ('rect', 'rear', 0.0, 0.42, 0.56, 0.15, 'black', 0.04),
+        ('rect', 'rear', -0.52, 0.42, 0.50, 0.15, 'black', 0.04),
+        ('ring', 'rear', 0.62, 0.41, 0.042, 0.042, 0.01, 'chrome', 0.09),
+        ('disc', 'rear', 0.62, 0.41, 0.032, 'black', 0.095),
+        ('ring', 'rear', 0.52, 0.41, 0.042, 0.042, 0.01, 'chrome', 0.09),
+        ('disc', 'rear', 0.52, 0.41, 0.032, 'black', 0.095),
+        ('ring', 'rear', -0.52, 0.41, 0.042, 0.042, 0.01, 'chrome', 0.09),
+        ('disc', 'rear', -0.52, 0.41, 0.032, 'black', 0.095),
+        ('ring', 'rear', -0.62, 0.41, 0.042, 0.042, 0.01, 'chrome', 0.09),
+        ('disc', 'rear', -0.62, 0.41, 0.032, 'black', 0.095),
+        ('box', 0.0, 1.96, 1.06, 1.50, 0.24, 0.035, 'black'),
+        ('box', 0.62, 1.97, 0.985, 0.04, 0.14, 0.13, 'black'),
+        ('box', -0.62, 1.97, 0.985, 0.04, 0.14, 0.13, 'black'),
+        ('box', 0.75, 1.96, 1.04, 0.012, 0.26, 0.09, 'black'),
+        ('box', -0.75, 1.96, 1.04, 0.012, 0.26, 0.09, 'black'),
+    ],
+    # RX-7 (FD): smoked lenses at the top corners with three round lights in each (amber at the
+    # outside), red reflector bars low on the bumper, the plate in the middle (its own model has
+    # the exhaust)
+    'rx7': [
+        ('rect', 'rear', 0.61, 0.815, 0.42, 0.12, 'smoke', 0.035),
+        ('rect', 'rear', -0.61, 0.815, 0.42, 0.12, 'smoke', 0.035),
+        ('disc', 'rear', 0.77, 0.815, 0.038, 'amber', 0.055),
+        ('disc', 'rear', 0.645, 0.815, 0.038, 'tail_red', 0.055),
+        ('disc', 'rear', 0.52, 0.815, 0.038, 'tail_red', 0.055),
+        ('disc', 'rear', -0.77, 0.815, 0.038, 'amber', 0.055),
+        ('disc', 'rear', -0.645, 0.815, 0.038, 'tail_red', 0.055),
+        ('disc', 'rear', -0.52, 0.815, 0.038, 'tail_red', 0.055),
+        ('rect', 'rear', 0.60, 0.565, 0.22, 0.04, 'tail_red', 0.03),
+        ('rect', 'rear', -0.60, 0.565, 0.22, 0.04, 'tail_red', 0.03),
+        ('rect', 'rear', 0.0, 0.455, 0.30, 0.15, 'plate', 0.03),
+    ],
+    # Civic Type R (EK9 hatchback): tall tail lights at the corners (red, an amber band, a small
+    # clear square), the plate in the middle of the hatch, a roof spoiler, an exhaust on the right
+    'civic': [
+        ('rect', 'rear', 0.71, 0.86, 0.19, 0.24, 'tail_red', 0.045),
+        ('rect', 'rear', -0.71, 0.86, 0.19, 0.24, 'tail_red', 0.045),
+        ('rect', 'rear', 0.71, 0.705, 0.19, 0.075, 'amber', 0.045),
+        ('rect', 'rear', -0.71, 0.705, 0.19, 0.075, 'amber', 0.045),
+        ('rect', 'rear', 0.66, 0.72, 0.06, 0.05, 'clear', 0.05),
+        ('rect', 'rear', -0.66, 0.72, 0.06, 0.05, 'clear', 0.05),
+        ('rect', 'rear', 0.0, 0.79, 0.30, 0.15, 'plate', 0.03),
+        ('ring', 'rear', -0.42, 0.27, 0.055, 0.055, 0.013, 'chrome', 0.08),
+        ('disc', 'rear', -0.42, 0.27, 0.042, 'black', 0.085),
+        ('box', 0.0, 1.63, 1.405, 1.25, 0.26, 0.04, 'paint'),
+        ('repaint', 'rear', -0.24, 0.24, 0.30, 0.52),                    # the source's second plate
     ],
 }
 
@@ -150,6 +229,22 @@ def build(car):
     for spec in SPECS[car]:
         kind, side = spec[0], spec[1]
         if kind == 'repaint':
+            continue
+        if kind == 'box':
+            _, bx, by, bz, bw, bd, bh, mat = spec
+            if mat not in mats:
+                mats.append(mat)
+            part = bmesh.new()
+            bmesh.ops.create_cube(part, size=1.0)
+            bmesh.ops.scale(part, vec=(bw, bd, bh), verts=part.verts)
+            bmesh.ops.translate(part, vec=(bx, by, bz), verts=part.verts)
+            for f in part.faces:
+                f.material_index = mats.index(mat)
+            tmp = bpy.data.meshes.new('tmp')
+            part.to_mesh(tmp)
+            part.free()
+            bm.from_mesh(tmp)
+            bpy.data.meshes.remove(tmp)
             continue
         x, z = spec[2], spec[3]
         mat, depth = spec[-2], spec[-1]
