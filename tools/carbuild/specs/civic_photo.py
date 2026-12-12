@@ -1,13 +1,16 @@
 """Honda Civic Type R (EK9) built straight from the owner's photos (photohull.py). Real size
 4.18 x 1.695 x 1.36 m, wheelbase 2.62. Side camera fitted to the wheels, ground, roof and bumper
 tips; front and rear placed by the dealer plate (0.33 m) and the lip / roof heights."""
-import math
+import math, os
 from carbuild import corner
 import numpy as np
 
 UP = '/mnt/user-data/uploads/'
 
 SPEC = {
+    # the old model's shape (an EG body, but closer than the hull), textured from the photos all over
+    'base_model': os.path.join(os.path.dirname(__file__), '..', 'base', 'civic', 'model.gltf'),
+    'base_texture': 'photo',
     'photos': {
         'side': {'file': UP + '5494f267-image.png',
                  'cam': {'kind': 'side', 'D': 17.366, 'F': -0.008, 'Z': 0.71, 'kx': 6179.0, 'ky': 6005.2,

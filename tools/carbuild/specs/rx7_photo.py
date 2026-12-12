@@ -2,13 +2,17 @@
 4.295 x 1.76 x 1.23 m, wheelbase 2.425. Side camera fitted to wheels, ground, roof and tips;
 front / rear placed by the dealer plate (0.33 m) and lip / roof heights. The hoop wing is cut out
 of the side outline and built as a part."""
-import math
+import math, os
 from carbuild import corner
 import numpy as np
 
 UP = '/mnt/user-data/uploads/'
 
 SPEC = {
+    'double_sided': True,
+    # the shape from the earlier real-time model (panel lines, bumpers, vents), fitted to the photos
+    'base_snap_skip': lambda X, F, Z: (F < -1.6) & (Z > 0.95),       # the wing
+    'base_model': os.path.join(os.path.dirname(__file__), '..', 'base', 'rx7', 'model.gltf'),
     'photos': {
         'side': {'file': UP + 'e9dc9e65-image.png',
                  'cam': {'kind': 'side', 'D': 14.518, 'F': 0.012, 'Z': 0.665, 'kx': 5210.6, 'ky': 5084.2,

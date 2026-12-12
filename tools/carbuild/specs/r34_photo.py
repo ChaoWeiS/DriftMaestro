@@ -1,12 +1,15 @@
 """Nissan Skyline GT-R (R34) built straight from the owner's photos (tools/carbuild/photohull.py).
 Cameras fitted to known points: wheel centres and ground (side), plate size, roof and mirror
 widths (front, rear); see the notes by each."""
-import math
+import math, os
 import numpy as np
 
 UP = '/mnt/user-data/uploads/'
 
 SPEC = {
+    # the shape from the earlier real-time model (panel lines, bumpers, vents), fitted to the photos
+    'base_snap_skip': lambda X, F, Z: (F < -1.55) & (Z > 0.95),       # the wing
+    'base_model': os.path.join(os.path.dirname(__file__), '..', 'base', 'r34', 'model.gltf'),
     'photos': {
         # 1535x556, the car's right side. Fitted to the wheel centres, tyre tops and bottoms,
         # roof and bumper tips (residuals < 8 px): 10.9 m away, image stretched 5 % across

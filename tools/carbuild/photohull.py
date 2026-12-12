@@ -290,7 +290,7 @@ def cam_ray(cam, u, v):
     return C, r
 
 
-def make_glass(S, body, mats):
+def make_glass(S, body, mats, sd=None, cabin=True):
     import build
     """The windows: the body is cut along the glass outlines traced on each photo (planes through
     that photo's camera), the faces inside become tinted see-through glass, and a dark cabin shell
@@ -343,6 +343,22 @@ def make_glass(S, body, mats):
                 break
     bm.to_mesh(me)
     bm.free()
+    if not cabin:
+        print('glass faces', count)
+        return
+    if sd is not None:
+        # a base model brings its own interior: everything well inside the photo hull is cabin
+        ci = len(me.materials)
+        me.materials.append(build.material('cabin', mats))
+        C = np.array([p.center[:] for p in me.polygons])
+        deep = sd(np.stack([C[:, 0], -C[:, 1], C[:, 2]], 1)) < -S.get('cabin_depth', 0.06)
+        n_c = 0
+        for p, d in zip(me.polygons, deep):
+            if d and p.material_index != gi:
+                p.material_index = ci
+                n_c += 1
+        print('glass faces', count, 'cabin faces', n_c)
+        return
     # the cabin: the body pulled in 5 cm with the windows left open and turned inside out, so
     # through the glass you see a dark interior (floor, the far door, the roof lining) and, through
     # the far window, whatever is beyond the car
@@ -380,8 +396,17 @@ def bake(S, body, tmp, size=2048):
     bpy.ops.object.select_all(action='DESELECT')
     body.select_set(True)
     bpy.context.view_layer.objects.active = body
+    if 'old' in me.uv_layers:                       # a base model: its own UVs stay in 'old'
+        if 'photo' not in me.uv_layers:
+            me.uv_layers.new(name='photo')
+        me.uv_layers.active = me.uv_layers['photo']
+    slots = [i for i, m in enumerate(me.materials) if m.name == 'body']
     bpy.ops.object.mode_set(mode='EDIT')
-    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.mesh.select_all(action='DESELECT')
+    bpy.ops.object.mode_set(mode='OBJECT')
+    for p_ in me.polygons:
+        p_.select = p_.material_index in slots
+    bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.004)
     bpy.ops.object.mode_set(mode='OBJECT')
     me.calc_loop_triangles()
@@ -552,6 +577,423 @@ def photo_paint_mask(img, S):
     return cv2.GaussianBlur(m, (0, 0), 1.0)
 
 
+def base_glass(S, body, mats, HV, HF):
+    """Glass for a base model (whose windows are open holes): the photo hull's window panes, cut
+    along the traced outlines as for a hull body, moved in a centimetre and joined to the body.
+    The base model's own interior (well inside the hull) turns dark cabin."""
+    import bpy, bmesh
+    import build
+    hme = bpy.data.meshes.new('HullGlass')
+    hme.from_pydata([(x, -f, z) for x, f, z in HV], [], [tuple(int(i) for i in t) for t in HF])
+    hme.update()
+    hull = bpy.data.objects.new('HullGlass', hme)
+    bpy.context.scene.collection.objects.link(hull)
+    for m in body.data.materials:
+        hme.materials.append(m)
+    md = hull.modifiers.new('dec', 'DECIMATE')
+    md.ratio = min(1.0, 12000 / max(len(hme.polygons), 1))
+    bpy.context.view_layer.objects.active = hull
+    bpy.ops.object.modifier_apply(modifier=md.name)
+    make_glass(S, hull, mats, cabin=False)
+    gi = [m.name for m in hme.materials].index('glass_tint')
+    bm = bmesh.new()
+    bm.from_mesh(hme)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index != gi], context='FACES')
+    bm.normal_update()
+    for v in bm.verts:
+        v.co -= v.normal * S.get('glass_inset', 0.025)
+    bm.to_mesh(hme)
+    bm.free()
+    # keep only panes over the model's window openings: a pane with the model's painted skin just
+    # behind it (the photo hull is a little fuller than the model) would float over the body
+    from mathutils.bvhtree import BVHTree
+    bmb = bmesh.new()
+    bmb.from_mesh(body.data)
+    bvh = BVHTree.FromBMesh(bmb)
+    inner = S.get('_interior', set())
+    bm = bmesh.new()
+    bm.from_mesh(hme)
+    from mathutils import Vector
+    eyes = []
+    for name in ('side', 'front', 'rear'):
+        C, _ = cam_ray(S['photos'][name]['cam'], 0, 0)
+        for sx in ((1, -1) if name == 'side' else (1,)):
+            eyes.append(Vector((C[0] * sx, -C[1], C[2])))
+    drop = []
+    for f in bm.faces:
+        c, n = f.calc_center_median(), f.normal
+        hit = bvh.ray_cast(c + n * 0.03, -n, 0.12)
+        if hit[0] is not None and hit[2] not in inner:
+            drop.append(f)
+            continue
+        # seen from its own photo's camera, a pane must have the car behind it (through the
+        # opening); nothing behind means it sticks out past the model's outline
+        if abs(n.x) > max(abs(n.y), abs(n.z)) * 0.8:
+            e = eyes[0] if n.x < 0 else eyes[1]      # side camera on that side (X < 0 is eyes[0])
+        elif -n.y > 0:
+            e = eyes[2]                             # front (car front is -Y in Blender)
+        else:
+            e = eyes[3]
+        d = c - e
+        d.normalize()
+        if bvh.ray_cast(c + d * 0.002, d, 4.0)[0] is None:
+            drop.append(f)
+    bmesh.ops.delete(bm, geom=drop, context='FACES')
+    bm.to_mesh(hme)
+    bm.free()
+    bmb.free()
+    print('panes: %d dropped over the body, %d kept' % (len(drop), len(hme.polygons)))
+    for p in hme.polygons:
+        p.use_smooth = True
+    me = body.data
+    if 'glass_tint' not in [m.name for m in me.materials]:
+        me.materials.append(build.material('glass_tint', mats))
+    # join (material slots by name)
+    bpy.ops.object.select_all(action='DESELECT')
+    hull.select_set(True)
+    body.select_set(True)
+    bpy.context.view_layer.objects.active = body
+    bpy.ops.object.join()
+
+
+def glass_test(S):
+    """f(X, F, Z, nX, nF, nZ) -> True for a surface inside a traced glass outline, facing that photo."""
+    from matplotlib.path import Path
+    G = S.get('glass') or {}
+    paths = {name: [Path(np.array(poly, float)) for poly in polys] for name, polys in G.items()}
+    def f(X, F, Z, nX, nF, nZ):
+        for name, pl in paths.items():
+            cam = S['photos'][name]['cam']
+            if name == 'side':
+                if abs(nX) < 0.3:
+                    continue
+                u, v = project(cam, np.array(-abs(X)), np.array(F), np.array(Z))
+            else:
+                C, _ = cam_ray(cam, 0, 0)
+                d = C - np.array([X, F, Z])
+                if np.dot([nX, nF, nZ], d / np.linalg.norm(d)) < 0.2:
+                    continue
+                u, v = project(cam, np.array(X), np.array(F), np.array(Z))
+            if any(p_.contains_point((float(u), float(v))) for p_ in pl):
+                return True
+        return False
+    return f
+
+
+def base_regions(S, body, mats):
+    """For a base model: glass in its window openings (the open boundary loops above the waist),
+    then which faces keep the old model's texture (front and sides in 'blend' mode, the interior
+    always) and which are baked from the photos (the rest: slot 'body')."""
+    import bpy, bmesh
+    import build
+    from mathutils.bvhtree import BVHTree
+    me = body.data
+    names = [m.name for m in me.materials]
+    for n in ('oldbody', 'glass_tint'):
+        if n not in names:
+            me.materials.append(build.material(n, mats) if n == 'glass_tint' else bpy.data.materials.new(n))
+            names.append(n)
+    oi, gi, bi = names.index('oldbody'), names.index('glass_tint'), names.index('body')
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    # window openings: closed loops of boundary edges, long enough and high enough
+    bnd = set(e for e in bm.edges if e.is_boundary)
+    loops = []
+    while bnd:
+        e = bnd.pop()
+        group = {e}
+        stack = [e]
+        while stack:
+            x = stack.pop()
+            for v in x.verts:
+                for y in v.link_edges:
+                    if y in bnd:
+                        bnd.discard(y)
+                        group.add(y)
+                        stack.append(y)
+        loops.append(group)
+    zmin_w = S.get('window_z', 0.78)
+    nfill = 0
+    for g in loops:
+        vs = set(v for e in g for v in e.verts)
+        zs_ = [v.co.z for v in vs]
+        per = sum(e.calc_length() for e in g)
+        if per < S.get('window_perimeter', 0.9) or min(zs_) < zmin_w or len(vs) < 6:
+            continue
+        r = bmesh.ops.holes_fill(bm, edges=list(g), sides=0)
+        for f in r['faces']:
+            f.material_index = gi
+            nfill += 1
+        # one fan is fine for a pane; triangulate so the export keeps it flat-ish
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if f.material_index == gi and len(f.verts) > 4])
+    bm.normal_update()
+    bvh = BVHTree.FromBMesh(bm)
+    from mathutils import Vector
+    dirs = [Vector(d) for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1))]
+    dirs_all = dirs + [Vector((a, b, c)).normalized() for a in (-1, 1) for b in (-1, 1) for c in (-0.4, 1)]
+    mode = S.get('base_texture', 'blend')
+    wfun = S.get('photo_faces')
+    gtest = glass_test(S)
+    n_g = 0
+    bm.faces.index_update()
+    interior = set()
+    S['_interior'] = interior
+    n_old = n_in = 0
+    for f in bm.faces:
+        if f.material_index == gi:
+            continue
+        c = f.calc_center_median()
+        n = f.normal
+        o = c + n * 0.004
+        # enclosed on every side it faces (a spoiler over a rear window only covers some of them)
+        inside_ = bvh.ray_cast(o, n, 6.0)[0] is not None and all(
+            bvh.ray_cast(o, d, 6.0)[0] is not None for d in dirs_all if d.dot(n) > -0.1)
+        if inside_:
+            f.material_index = oi
+            n_in += 1
+            interior.add(f.index)
+        elif gtest(c.x, -c.y, c.z, n.x, -n.y, n.z):
+            f.material_index = gi                   # the model's own window faces
+            n_g += 1
+        elif mode == 'blend' and not wfun(c.x, -c.y, c.z, n.x, -n.y, n.z):
+            f.material_index = oi
+            n_old += 1
+        else:
+            f.material_index = bi
+    # around the traced outlines (where the model's glass doesn't quite match the photo's): the
+    # model's own window faces, known by their dark colour in its old texture, are glass too
+    import cv2
+    from matplotlib.path import Path
+    otex = cv2.imread(os.path.join(os.path.dirname(S['base_model']), 'body_col.jpg'))
+    ohsv = cv2.cvtColor(otex, cv2.COLOR_BGR2HSV)
+    OH, OW = ohsv.shape[:2]
+    uvl = bm.loops.layers.uv.get('old')
+    grow = S.get('glass_grow', 40)
+    outl = {name: [Path(np.array(poly, float)) for poly in polys] for name, polys in (S.get('glass') or {}).items()}
+    n_dark = 0
+    for f in bm.faces:
+        if f.material_index == gi or f.index in interior or uvl is None:
+            continue
+        uu = sum(l[uvl].uv.x for l in f.loops) / len(f.loops)
+        vv = sum(l[uvl].uv.y for l in f.loops) / len(f.loops)
+        hh, ss, vv_ = ohsv[min(OH - 1, max(0, int((1 - vv % 1.0) * OH))), min(OW - 1, max(0, int((uu % 1.0) * OW)))]
+        if vv_ > 85:
+            continue
+        c = f.calc_center_median(); n = f.normal
+        X, F, Z, nX, nF, nZ = c.x, -c.y, c.z, n.x, -n.y, n.z
+        hit = False
+        for name, pl in outl.items():
+            cam = S['photos'][name]['cam']
+            if name == 'side':
+                if abs(nX) < 0.3:
+                    continue
+                u, v = project(cam, np.array(-abs(X)), np.array(F), np.array(Z))
+            else:
+                C, _ = cam_ray(cam, 0, 0)
+                d = C - np.array([X, F, Z])
+                if np.dot([nX, nF, nZ], d / np.linalg.norm(d)) < 0.2:
+                    continue
+                u, v = project(cam, np.array(X), np.array(F), np.array(Z))
+            if any(p_.contains_point((float(u), float(v)), radius=grow) or p_.contains_point((float(u), float(v)), radius=-grow) for p_ in pl):
+                hit = True
+                break
+        if hit:
+            f.material_index = gi
+            n_dark += 1
+    print('base: %d more glass faces from the old texture' % n_dark)
+    # tidy the glass edges: a face goes with the majority of its neighbours (a few passes), so the
+    # panes' outlines follow the model's faces without a ragged fringe
+    cand = [f for f in bm.faces if f.index not in interior and f.material_index != gi or f.material_index == gi]
+    for _ in range(4):
+        flips = []
+        for f in cand:
+            if f.index in interior:
+                continue
+            nb = [g for e in f.edges for g in e.link_faces if g is not f and g.index not in interior]
+            if not nb:
+                continue
+            share = sum(1 for g in nb if g.material_index == gi) / len(nb)
+            if f.material_index == gi and share < 0.34:
+                flips.append((f, False))
+            elif f.material_index != gi and share > 0.6:
+                flips.append((f, True))
+        for f, to_glass in flips:
+            if to_glass:
+                f.material_index = gi
+            else:
+                c = f.calc_center_median(); n = f.normal
+                f.material_index = bi if (mode != 'blend' or wfun(c.x, -c.y, c.z, n.x, -n.y, n.z)) else oi
+    bm.to_mesh(me)
+    bm.free()
+    if nfill < 60:
+        # the model's windows are tunnels into its interior, not holes: panes from the photo hull,
+        # set in a little, joined on after (they mustn't block the interior test above)
+        base_glass(S, body, mats, *S['_hull'])
+    print('base: %d of its own faces are glass' % n_g)
+    print('base: %d window faces, %d interior and %d outside faces keep the old texture' % (nfill, n_in, n_old))
+
+
+def base_atlas(S, body, tmp, luma_new):
+    """Old texture (left half) and the photo bake (right half) in one image, with the old model's
+    paint toned to the photo paint's brightness, so the game's one paint mask and one paint
+    brightness fit both. UVs remapped into the halves; one material."""
+    import bpy, cv2
+    base = os.path.dirname(S['base_model'])
+    old = cv2.cvtColor(cv2.imread(os.path.join(base, 'body_col.jpg')), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+    new = cv2.cvtColor(cv2.imread(tmp + '/body_col.jpg'), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+    H = new.shape[0]
+    old = cv2.resize(old, (H, H), interpolation=cv2.INTER_AREA)
+    om = cv2.resize(cv2.imread(os.path.join(base, 'paint_uv.png'), cv2.IMREAD_GRAYSCALE), (H, H)).astype(np.float32) / 255
+    nm = cv2.imread(tmp + '/paint_uv.png', cv2.IMREAD_GRAYSCALE).astype(np.float32) / 255
+    nm = cv2.resize(nm, (H, H))
+    import json
+    luma_old = float(json.load(open(os.path.join(base, 'model.json'))).get('paint_luma', 0.5))
+    lin = np.where(old <= 0.04045, old / 12.92, ((old + 0.055) / 1.055) ** 2.4)
+    l = (lin * [0.2126, 0.7152, 0.0722]).sum(2)
+    grey = np.clip(l * (luma_new / max(luma_old, 1e-3)), 0, 1)[..., None].repeat(3, 2)
+    lin = lin * (1 - om[..., None]) + grey * om[..., None]
+    old = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * np.power(lin, 1 / 2.4) - 0.055)
+    atlas = np.concatenate([old, new], 1)
+    mask = np.concatenate([om, nm], 1)
+    cv2.imwrite(tmp + '/body_col.jpg', cv2.cvtColor((np.clip(atlas, 0, 1) * 255).astype(np.uint8), cv2.COLOR_RGB2BGR),
+                [cv2.IMWRITE_JPEG_QUALITY, 88])
+    cv2.imwrite(tmp + '/paint_uv.png', (np.clip(mask, 0, 1) * 255).astype(np.uint8))
+    me = body.data
+    names = [m.name for m in me.materials]
+    oi, bi = names.index('oldbody'), names.index('body')
+    uo, up = me.uv_layers['old'].data, me.uv_layers['photo'].data
+    final = me.uv_layers.new(name='atlas')
+    fd = final.data
+    for p in me.polygons:
+        for li in p.loop_indices:
+            if p.material_index == bi:
+                u, v = up[li].uv
+                fd[li].uv = (0.5 + 0.5 * u, v)
+            else:
+                u, v = uo[li].uv
+                fd[li].uv = (0.5 * (u % 1.0), v)
+        if p.material_index == oi:
+            p.material_index = bi
+    for n in ('old', 'photo'):
+        me.uv_layers.remove(me.uv_layers[n])
+    me.uv_layers.active = me.uv_layers['atlas']
+    print('base atlas', atlas.shape)
+
+
+def load_base(S, inside, xs, fs, zs, step):
+    """A body from an existing model (S['base_model'], a glTF with a 'Body' node): better shapes
+    than the photo hull (panel lines, real bumpers, vents), but no photo texture. It's scaled and
+    moved (per axis) until its surface lies on the photo hull, then baked from the photos like the
+    hull would be. Faces well inside the hull (the old model's interior) become the dark cabin."""
+    import bpy
+    from scipy.ndimage import distance_transform_edt, map_coordinates
+    from scipy.spatial import cKDTree
+    from scipy.optimize import minimize
+    from mathutils import Matrix
+    bpy.ops.import_scene.gltf(filepath=S['base_model'])
+    S['_base_wheels'] = [(o.matrix_world.translation.x, -o.matrix_world.translation.y, o.matrix_world.translation.z)
+                         for o in bpy.context.scene.objects if o.name.startswith('Wheel_')]
+    keep = [o for o in bpy.context.scene.objects if o.type == 'MESH' and o.name.split('.')[0] in S.get('base_nodes', ('Body',))]
+    for o in list(bpy.context.scene.objects):
+        if o not in keep:
+            bpy.data.objects.remove(o, do_unlink=True)
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in keep:
+        o.parent = None
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = keep[0]
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    if len(keep) > 1:
+        bpy.ops.object.join()
+    body = bpy.context.view_layer.objects.active
+    body.name = 'Body'
+    body.data.name = 'Body'
+    body.data.materials.clear()
+    if body.data.uv_layers:
+        body.data.uv_layers[0].name = 'old'
+        for extra in list(body.data.uv_layers)[1:]:
+            body.data.uv_layers.remove(extra)
+    for a in list(body.data.attributes):
+        if a.name.startswith('Col') or a.name == 'color':
+            body.data.attributes.remove(a)
+    # merge the model's split vertices (seams), so the new smart UV and normals behave
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0005)
+    bm.to_mesh(body.data)
+    bm.free()
+    V = np.array([v.co[:] for v in body.data.vertices])
+    P = np.stack([V[:, 0], -V[:, 1], V[:, 2]], 1)              # X, F, Z
+    # signed distance to the photo hull (metres, + outside)
+    sdf = (distance_transform_edt(~inside) - distance_transform_edt(inside)) * step
+    org = np.array([xs[0], fs[0], zs[0]])
+    def sd(Q):
+        idx = ((Q - org) / step).T
+        return map_coordinates(sdf, idx, order=1, mode='nearest')
+    # the hull's surface points
+    from skimage import measure
+    hv, _, _, _ = measure.marching_cubes(np.pad(inside.astype(np.float32), 1), 0.5, spacing=(step,) * 3)
+    hv = hv - step + org
+    hv = hv[np.random.default_rng(0).choice(len(hv), min(len(hv), 30000), replace=False)]
+    sub = P[np.random.default_rng(1).choice(len(P), min(len(P), 30000), replace=False)]
+    # the old model's wheels (its Wheel_ nodes, read before they were dropped) put its axles and
+    # wheel centre height; the photo spec has its own: lengthwise scale and shift from the two axles,
+    # height from wheel centre and roof, width from the hull below the mirrors
+    ow = S['_base_wheels']
+    of = sorted(set(round(w[1], 3) for w in ow))
+    oF_front, oF_rear = max(of), min(of)
+    sF = (S['axle_front'] - S['axle_rear']) / (oF_front - oF_rear)
+    tF = S['axle_front'] - oF_front * sF
+    ozc = float(np.mean([w[2] for w in ow]))
+    otop = P[:, 2].max()
+    htop = hv[:, 2].max() if 'roof' not in S else S['roof']
+    sZ = (htop - S['wheel_r']) / (otop - ozc)
+    tZ = S['wheel_r'] - ozc * sZ
+    band = lambda Q: Q[(Q[:, 2] > 0.35) & (Q[:, 2] < 0.75)]
+    sX = np.percentile(np.abs(band(hv)[:, 0]), 99.5) / np.percentile(np.abs(band(P * [1, 1, sZ] + [0, 0, tZ])[:, 0]), 99.5)
+    sX *= S.get('base_width', 1.0)
+    x = np.array([sX, sF, sZ, 0.0, tF, tZ])
+    def T(q, x):
+        return q * x[:3] + x[3:]
+    print('base fit scale %s shift %s, distance to the hull %.3f' % (np.round(x[:3], 3), np.round(x[3:], 3),
+          np.abs(sd(T(sub, x))).mean()))
+    Q = T(P, x)
+    # anything of the old shape sticking out past the photos' silhouettes is pulled back onto the
+    # hull (so the photo texture lands where the photo has it); dents and details inside stay
+    gz = np.gradient(sdf, step)
+    def grad(Qp):
+        idx = ((Qp - org) / step).T
+        g = np.stack([map_coordinates(gi_, idx, order=1, mode='nearest') for gi_ in gz], 1)
+        return g / np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-6)
+    lim = S.get('base_snap', 0.12)
+    Q0 = Q.copy()
+    for _ in range(3):
+        d = sd(Q)
+        m = (d > 0.002) & (d < lim)
+        if 'base_snap_skip' in S:                # parts the photo hull doesn't have (a cut-out wing)
+            m &= ~S['base_snap_skip'](Q0[:, 0], Q0[:, 1], Q0[:, 2])
+        Q[m] -= grad(Q[m]) * d[m, None]
+    # the pull is smoothed over the surface, so panels move together instead of crumpling
+    D = Q - Q0
+    E = np.array([e.vertices[:] for e in body.data.edges])
+    deg = np.bincount(E.ravel(), minlength=len(Q)).astype(float)
+    for _ in range(S.get('base_snap_smooth', 25)):
+        acc = np.zeros_like(D)
+        np.add.at(acc, E[:, 0], D[E[:, 1]])
+        np.add.at(acc, E[:, 1], D[E[:, 0]])
+        D = 0.5 * D + 0.5 * acc / np.maximum(deg, 1)[:, None]
+    if 'photo_weight' in S:                       # only where the photo texture goes
+        D *= S['photo_weight'](Q0[:, 1])[:, None]
+    Q = Q0 + D
+    print('base pulled onto the hull: mean %.3f m' % np.linalg.norm(D, axis=1).mean())
+    for v, q in zip(body.data.vertices, Q):
+        v.co = (q[0], -q[1], q[2])
+    body.data.update()
+    body['inside_sdf'] = 1
+    return body, sd
+
+
 def main():
     import bpy, bmesh
     from mathutils import Vector, Matrix
@@ -566,35 +1008,47 @@ def main():
     S = mod.SPEC
     bpy.ops.wm.read_factory_settings(use_empty=True)
     inside, xs, fs, zs, step = carve(S)
-    V, Fc = hull_mesh(inside, xs, fs, zs, step, S.get('faces', 30000))
-    print('hull', len(V), 'verts', len(Fc), 'faces')
     out_dir = os.path.join(ROOT, 'assets', 'models', 'cars', car)
-    # Blender mesh
-    me = bpy.data.meshes.new('Body')
-    me.from_pydata([(x, -f, z) for x, f, z in V], [], [tuple(int(i) for i in t) for t in Fc])
-    me.update()
-    body = bpy.data.objects.new('Body', me)
-    bpy.context.scene.collection.objects.link(body)
-    # one clean closed surface (no stray inner layers where the hull touched itself)
-    md = body.modifiers.new('remesh', 'REMESH')
-    md.mode, md.voxel_size, md.use_smooth_shade = 'VOXEL', 0.009, True
-    bpy.context.view_layer.objects.active = body
-    bpy.ops.object.modifier_apply(modifier=md.name)
-    # down to a game-sized mesh (Blender's collapse keeps the shell closed for the arch cuts)
-    target = S.get('faces', 30000)
-    for _ in range(4):
-        if len(me.polygons) <= target * 1.08:
-            break
-        md = body.modifiers.new('dec', 'DECIMATE')
-        md.ratio = target / len(me.polygons)
+    sd = None
+    if S.get('base_model'):
+        if S.get('base_texture', 'blend') == 'blend':
+            # the back from the photos (behind the rear wheels, facing back, or the very tail);
+            # the old model's own texture for the front and sides
+            ar, tail = S['axle_rear'], S['rear']
+            S.setdefault('photo_faces', lambda X, F, Z, nX, nF, nZ: (F < ar - 0.3 and nF < -0.3) or F < tail + 0.16)
+            S.setdefault('photo_weight', lambda F: np.clip((ar - 0.1 - F) / 0.4, 0.0, 1.0))
+        body, sd = load_base(S, inside, xs, fs, zs, step)
+        me = body.data
+        S['_hull'] = hull_mesh(inside, xs, fs, zs, step, 20000)
+    else:
+        V, Fc = hull_mesh(inside, xs, fs, zs, step, S.get('faces', 30000))
+        print('hull', len(V), 'verts', len(Fc), 'faces')
+        # Blender mesh
+        me = bpy.data.meshes.new('Body')
+        me.from_pydata([(x, -f, z) for x, f, z in V], [], [tuple(int(i) for i in t) for t in Fc])
+        me.update()
+        body = bpy.data.objects.new('Body', me)
+        bpy.context.scene.collection.objects.link(body)
+        # one clean closed surface (no stray inner layers where the hull touched itself)
+        md = body.modifiers.new('remesh', 'REMESH')
+        md.mode, md.voxel_size, md.use_smooth_shade = 'VOXEL', 0.009, True
         bpy.context.view_layer.objects.active = body
         bpy.ops.object.modifier_apply(modifier=md.name)
-    bpy.context.view_layer.objects.active = body
-    body.select_set(True)
-    bpy.ops.object.mode_set(mode='EDIT')
-    bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.mesh.normals_make_consistent(inside=False)   # faces outward, whatever the hull gave
-    bpy.ops.object.mode_set(mode='OBJECT')
+        # down to a game-sized mesh (Blender's collapse keeps the shell closed for the arch cuts)
+        target = S.get('faces', 30000)
+        for _ in range(4):
+            if len(me.polygons) <= target * 1.08:
+                break
+            md = body.modifiers.new('dec', 'DECIMATE')
+            md.ratio = target / len(me.polygons)
+            bpy.context.view_layer.objects.active = body
+            bpy.ops.object.modifier_apply(modifier=md.name)
+        bpy.context.view_layer.objects.active = body
+        body.select_set(True)
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_all(action='SELECT')
+        bpy.ops.mesh.normals_make_consistent(inside=False)   # faces outward, whatever the hull gave
+        bpy.ops.object.mode_set(mode='OBJECT')
     print('body', len(me.polygons), 'faces')
     mats = dict(build.MATS)
     mats.update(S.get('materials', {}))
@@ -613,15 +1067,21 @@ def main():
     me.set_sharp_from_angle(angle=math.radians(S.get('smooth_deg', 80)))
     tmp = '/tmp/carbuild_%s' % car
     os.makedirs(tmp, exist_ok=True)
-    make_glass(S, body, mats)
-    luma = bake(S, body, tmp)
+    if sd is None:
+        make_glass(S, body, mats)
+        luma = bake(S, body, tmp)
+    else:
+        base_regions(S, body, mats)
+        luma = bake(S, body, tmp)
+        base_atlas(S, body, tmp, luma)
     ti.image = bpy.data.images.load(tmp + '/body_col.jpg')
     for p in me.polygons:
         p.use_smooth = True
     me.set_sharp_from_angle(angle=math.radians(S.get('smooth_deg', 80)))
     # parts (wing, mirrors...) and wheels, as build.py makes them
     parts = build.Parts(body, mats)
-    mod.parts(parts, S)
+    if not S.get('base_model') or S.get('base_parts'):
+        mod.parts(parts, S)
     parts.finish(body)
     for (key, f, x) in (('FL', S['axle_front'], S['track_front']), ('FR', S['axle_front'], -S['track_front']),
                         ('RL', S['axle_rear'], S['track_rear']), ('RR', S['axle_rear'], -S['track_rear'])):
@@ -642,7 +1102,8 @@ def main():
         import shutil
         shutil.copy(tmp + '/paint_uv.png', out_dir + '/paint_uv.png')
         with open(os.path.join(out_dir, 'model.json'), 'w') as fh:
-            fh.write('{"built": "tools/carbuild/photohull.py", "paint_luma": %.4f, "single_texture": false}\n' % luma)
+            two = ', "double_sided": true' if S.get('double_sided') else ''
+            fh.write('{"built": "tools/carbuild/photohull.py", "paint_luma": %.4f, "single_texture": false%s}\n' % (luma, two))
         bpy.ops.object.select_all(action='DESELECT')
         for o in bpy.context.scene.objects:          # the car only: never a preview's floor, lamp, cameras
             if o.type == 'MESH' and (o.name in ('Body', 'Cabin') or o.name.startswith(('Wheel_', 'Brake_'))):

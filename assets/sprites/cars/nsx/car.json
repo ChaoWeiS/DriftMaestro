@@ -1,8 +1,8 @@
 {
   "pixels_per_metre": 128,
   "body_px": [
-    607,
-    296
+    622,
+    298
   ],
   "wheel_px": [
     89,
@@ -27,6 +27,6 @@
     ]
   },
   "normal_map": "x forward (image right), y = car left (image up), z up; colour = n*0.5+0.5",
-  "paint_luma": 0.3301,
-  "paint_coverage": 0.47
+  "paint_luma": 0.5176,
+  "paint_coverage": 0.57
 }

@@ -51,7 +51,7 @@ MATS = {
     'cabin':      ((0.07, 0.07, 0.075), 0.0, 0.9, (0, 0, 0), 0.0),
     'glass_tint': ((0.05, 0.07, 0.08), 0.0, 0.04, (0, 0, 0), 0.0),     # see-through: build.material
 }
-ALPHA = {'glass_tint': 0.42}
+ALPHA = {'glass_tint': 0.32}
 
 
 def material(name, spec_mats):

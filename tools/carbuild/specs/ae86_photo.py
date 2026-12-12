@@ -1,13 +1,15 @@
 """Toyota Sprinter Trueno (AE86) built straight from the owner's photos (photohull.py). Studio
 shots on a long lens: the side camera fits as near-orthographic (wheel centres, ground, roof,
 bumper tips), the front and rear ones are placed by the plate (0.33 m) and the roof's height."""
-import math
+import math, os
 from carbuild import corner
 import numpy as np
 
 UP = '/mnt/user-data/uploads/'
 
 SPEC = {
+    # the shape from the earlier real-time model (panel lines, bumpers, vents), fitted to the photos
+    'base_model': os.path.join(os.path.dirname(__file__), '..', 'base', 'ae86', 'model.gltf'),
     'photos': {
         'side': {'file': UP + 'd40f0b62-image.png',
                  'cam': {'kind': 'side', 'D': 50.0, 'F': 0.039, 'Z': 0.714, 'kx': 8880.0, 'ky': 8475.0,

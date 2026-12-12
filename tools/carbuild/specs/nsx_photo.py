@@ -2,13 +2,16 @@
 Real size 4.43 x 1.81 x 1.17 m, wheelbase 2.53. The side photo shows the car's left side, nose
 to the left (dir -1). Front / rear placed by the dealer plate (0.33 m) and lip / roof heights.
 Red paint: the paint mask is by hue."""
-import math
+import math, os
 from carbuild import corner
 import numpy as np
 
 UP = '/mnt/user-data/uploads/'
 
 SPEC = {
+    # the shape from the earlier real-time model (panel lines, bumpers, vents), fitted to the photos
+    'base_snap_skip': lambda X, F, Z: (F < -1.7) & (Z > 0.95),       # the wing
+    'base_model': os.path.join(os.path.dirname(__file__), '..', 'base', 'nsx', 'model.gltf'),
     'photos': {
         'side': {'file': UP + '1292f7d1-image.png',
                  'cam': {'kind': 'side', 'dir': -1, 'D': 19.023, 'F': 0.008, 'Z': 0.606, 'kx': 6994.6, 'ky': 6572.7,

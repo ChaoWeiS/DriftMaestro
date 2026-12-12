@@ -2,22 +2,22 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c2k5t3my1hyug"
-path="res://.godot/imported/body_col.jpg-323b5d724ba2522ffb37d87551a63717.ctex"
+uid="uid://cerrrb58ugkaj"
+path="res://.godot/imported/yellow_sports_car_3d_model_basecolor.jpg-60f6ea6962b4c7de5bbc309738d6db91.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/models/cars/gt/body_col.jpg"
-dest_files=["res://.godot/imported/body_col.jpg-323b5d724ba2522ffb37d87551a63717.ctex"]
+source_file="res://assets/models/cars/gt/yellow_sports_car_3d_model_basecolor.jpg"
+dest_files=["res://.godot/imported/yellow_sports_car_3d_model_basecolor.jpg-60f6ea6962b4c7de5bbc309738d6db91.ctex"]
 
 [params]
 
 compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
