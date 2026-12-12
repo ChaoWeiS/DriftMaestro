@@ -1,32 +1,32 @@
 {
   "pixels_per_metre": 128,
   "body_px": [
-    627,
-    286
+    628,
+    300
   ],
   "wheel_px": [
-    95,
+    94,
     47
   ],
   "wheel_offsets_m": {
     "Wheel_FL": [
-      1.3764,
-      -0.7659
+      1.376,
+      -0.775
     ],
     "Wheel_FR": [
-      1.3764,
-      0.7659
+      1.376,
+      0.775
     ],
     "Wheel_RL": [
-      -1.2632,
-      -0.7905
+      -1.263,
+      -0.79
     ],
     "Wheel_RR": [
-      -1.2632,
-      0.7905
+      -1.263,
+      0.79
     ]
   },
   "normal_map": "x forward (image right), y = car left (image up), z up; colour = n*0.5+0.5",
-  "paint_luma": 0.4488,
-  "paint_coverage": 0.698
+  "paint_luma": 0.7439,
+  "paint_coverage": 0.462
 }
