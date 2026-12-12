@@ -755,13 +755,26 @@ def hull_patch(S, body, mats):
         hme.update()
     sl = S.get('base_slot')
     if sl:
-        bm = bmesh.new()
-        bmesh.ops.create_cube(bm, size=1.0)
+        # the cutter: the slot's outline seen from behind (a long rectangle with round ends, like
+        # the photos' opening) run from behind the car to the slot's inner end
         z0, z1 = sl['z']
-        f_in = sl['f']
-        sx, sy, sz = 2 * sl['x'], (f_in - (S['rear'] - 0.4)), z1 - z0
-        bmesh.ops.scale(bm, vec=(sx, abs(sy), sz), verts=bm.verts)
-        bmesh.ops.translate(bm, verts=bm.verts, vec=(0, -(f_in + S['rear'] - 0.4) / 2, (z0 + z1) / 2))
+        rr = (z1 - z0) / 2
+        zc = (z0 + z1) / 2
+        out = []
+        for k in range(9):                                   # right end, bottom to top
+            a = -math.pi / 2 + math.pi * k / 8
+            out.append((sl['x'] - rr + rr * math.cos(a), zc + rr * math.sin(a)))
+        for k in range(9):                                   # left end, top to bottom
+            a = math.pi / 2 + math.pi * k / 8
+            out.append((-sl['x'] + rr + rr * math.cos(a), zc + rr * math.sin(a)))
+        bm = bmesh.new()
+        ys = (-sl['f'], -(S['rear'] - 0.4))
+        rings = [[bm.verts.new((x, y, z)) for x, z in out] for y in ys]
+        n_ = len(out)
+        for k in range(n_):
+            bm.faces.new((rings[0][k], rings[0][(k + 1) % n_], rings[1][(k + 1) % n_], rings[1][k]))
+        bm.faces.new(rings[0]); bm.faces.new(list(reversed(rings[1])))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         cme = bpy.data.meshes.new('slot')
         bm.to_mesh(cme)
         bm.free()

@@ -23,8 +23,9 @@ SPEC = {
     # ground y 478: the top runs flat at 0.88 m back to the tail edge, 0.78 m behind the rear axle
     # (F -2.01), level with the rear wings. Rear (792c9daf): the 330 mm plate = 188 px, the band's
     # top at 0.88 m: the slot +-0.54 m wide from 0.78 to 0.86 m under a 2 cm band, the light bar
-    # under it down to 0.66 m, the tail face +-0.735 m (the light bar's outer ends).
-    'base_tail': {'f0': -2.05, 'f1': -1.58, 'z0': 0.75, 'r': 0.04, 'taper': 0.035, 'crown': 0.006,
+    # under it down to 0.66 m, the tail face +-0.735 m (the light bar's outer ends). The top
+    # corners are round (the corner lights wrap up into them), the slot's ends round too.
+    'base_tail': {'f0': -2.05, 'f1': -1.58, 'z0': 0.75, 'r': 0.13, 'taper': 0.035, 'crown': 0.006,
                   'half': [(-2.05, 0.72), (-2.0, 0.755), (-1.9, 0.795), (-1.75, 0.83), (-1.58, 0.845)],
                   'top': [(-2.05, 0.878), (-1.58, 0.885)]},
     'base_hull_region': lambda X, F, Z: F < 9,
