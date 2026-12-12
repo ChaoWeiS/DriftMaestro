@@ -689,16 +689,70 @@ def hull_patch(S, body, mats):
     height range, how far in). Its faces are always baked from the photos; the slot is black."""
     import bpy, bmesh
     import build
-    HV, HF = S['_hull']
-    hme = bpy.data.meshes.new('HullPatch')
-    hme.from_pydata([(x, -f, z) for x, f, z in HV], [], [tuple(int(i) for i in t) for t in HF])
-    hme.update()
-    hob = bpy.data.objects.new('HullPatch', hme)
-    bpy.context.scene.collection.objects.link(hob)
-    bpy.context.view_layer.objects.active = hob
-    md = hob.modifiers.new('dec', 'DECIMATE')
-    md.ratio = min(1.0, 60000 / max(len(hme.polygons), 1))
-    bpy.ops.object.modifier_apply(modifier=md.name)
+    T = S.get('base_tail')
+    if T:
+        # a tail block measured off the photos instead of the hull: sections along the car
+        # (rounded at the top corners, narrowing upward), flat top, closed ends
+        V, Fc = [], []
+        fs_ = np.linspace(T['f1'], T['f0'], T.get('n', 14))
+        nz, nr = 6, 6
+        ring_n = None
+        for f in fs_:
+            w0 = float(np.interp(f, *zip(*sorted(T['half'])))) if True else 0
+            top = float(np.interp(f, *zip(*sorted(T['top']))))
+            zb = T['z0']
+            ring = []
+            r = T.get('r', 0.05)
+            taper = T.get('taper', 0.05)
+            def hw(z):
+                return w0 - taper * (z - zb) / max(top - zb, 1e-3)
+            # right side bottom to top, top corner arc, across, left side top to bottom
+            for k in range(nz):
+                z = zb + (top - r - zb) * k / (nz - 1)
+                ring.append((hw(z), z))
+            for k in range(1, nr):
+                a = math.pi / 2 * k / nr
+                ring.append((hw(top - r) - r + r * math.cos(a), top - r + r * math.sin(a)))
+            ring.append((0.0, top + T.get('crown', 0.008)))
+            for (x, z) in reversed(ring[:-1]):
+                ring.append((-x, z))
+            ring_n = len(ring)
+            base = len(V)
+            V += [(x, -f, z) for x, z in ring]
+            if base:
+                for k in range(ring_n):
+                    a, b = base - ring_n + k, base - ring_n + (k + 1) % ring_n
+                    Fc.append((a, b, base + (k + 1) % ring_n, base + k))
+        Fc.append(tuple(range(ring_n)))
+        Fc.append(tuple(range(len(V) - 1, len(V) - ring_n - 1, -1)))
+        hme = bpy.data.meshes.new('HullPatch')
+        hme.from_pydata(V, [], Fc)
+        hme.update()
+        hob = bpy.data.objects.new('HullPatch', hme)
+        bpy.context.scene.collection.objects.link(hob)
+        bpy.context.view_layer.objects.active = hob
+        bm = bmesh.new(); bm.from_mesh(hme)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+        bmesh.ops.subdivide_edges(bm, edges=[e for e in bm.edges if e.calc_length() > 0.06], cuts=2, use_grid_fill=True)
+        bm.to_mesh(hme); bm.free()
+    else:
+        HV, HF = S['_hull']
+        hme = bpy.data.meshes.new('HullPatch')
+        hme.from_pydata([(x, -f, z) for x, f, z in HV], [], [tuple(int(i) for i in t) for t in HF])
+        hme.update()
+        hob = bpy.data.objects.new('HullPatch', hme)
+        bpy.context.scene.collection.objects.link(hob)
+        bpy.context.view_layer.objects.active = hob
+        md = hob.modifiers.new('dec', 'DECIMATE')
+        md.ratio = min(1.0, 60000 / max(len(hme.polygons), 1))
+        bpy.ops.object.modifier_apply(modifier=md.name)
+    if 'base_hull_clamp' in S:
+        for v in hme.vertices:
+            t = float(S['base_hull_clamp'](np.array(v.co.x), np.array(-v.co.y)))
+            if v.co.z > t:
+                v.co.z = t
+        hme.update()
     sl = S.get('base_slot')
     if sl:
         bm = bmesh.new()
@@ -740,11 +794,11 @@ def hull_patch(S, body, mats):
         if sl and abs(c.x) < sl['x'] + 0.01 and sl['z'][0] - 0.01 < c.z < sl['z'][1] + 0.01 and -c.y > S['rear'] - 0.3:
             f.material_index = ki
             nb += 1
-    bm.to_mesh(hme)
-    bm.free()
-    hme.materials.clear()
+    hme.materials.clear()                      # (clearing resets the face indices: before they're set)
     for m in me.materials:
         hme.materials.append(m)
+    bm.to_mesh(hme)
+    bm.free()
     fp = hme.attributes.new('force_photo', 'INT', 'FACE')
     for i in range(len(hme.polygons)):
         fp.data[i].value = 1

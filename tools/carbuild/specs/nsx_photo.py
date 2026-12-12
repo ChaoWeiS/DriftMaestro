@@ -12,17 +12,24 @@ UP = '/mnt/user-data/uploads/'
 
 def _rear_cut(X, F, Z):
     """The old model's back top (its round lumps over a filled-in tail): cut away, rebuilt in parts()."""
-    return (F < -1.62) & (Z > 0.80)
+    return (F < -1.62) & (Z > 0.76)
 
 
 SPEC = {
     'base_cut': _rear_cut,
     # rebuilt from the photo hull (whose outline the photos give: the top flush back to the tail,
     # the rear wings up to it at the corners), with the slot under the tail's top edge cut through
-    'base_hull_region': lambda X, F, Z: (F < -1.57) & (Z > 0.775),
-    'base_hull_planes': [((0, 1.57, 0), (0, 1, 0)), ((0, 0, 0.775), (0, 0, 1))],
-    'base_cut_planes': [((0, 1.62, 0), (0, 1, 0)), ((0, 0, 0.80), (0, 0, 1))],
-    'base_slot': {'x': 0.56, 'z': (0.895, 0.965), 'f': -1.93},
+    # the tail, measured on the grey car's photos. Side (bae0744e): wheelbase 2.53 m = 910 px,
+    # ground y 478: the top runs flat at 0.88 m back to the tail edge, 0.78 m behind the rear axle
+    # (F -2.01), level with the rear wings. Rear (792c9daf): the 330 mm plate = 188 px, the band's
+    # top at 0.88 m: the slot +-0.54 m wide from 0.78 to 0.86 m under a 2 cm band, the light bar
+    # under it down to 0.66 m, the tail face +-0.735 m (the light bar's outer ends).
+    'base_tail': {'f0': -2.05, 'f1': -1.58, 'z0': 0.75, 'r': 0.04, 'taper': 0.035, 'crown': 0.006,
+                  'half': [(-2.05, 0.72), (-2.0, 0.755), (-1.9, 0.795), (-1.75, 0.83), (-1.58, 0.845)],
+                  'top': [(-2.05, 0.878), (-1.58, 0.885)]},
+    'base_hull_region': lambda X, F, Z: F < 9,
+    'base_cut_planes': [((0, 1.62, 0), (0, 1, 0)), ((0, 0, 0.76), (0, 0, 1))],
+    'base_slot': {'x': 0.54, 'z': (0.781, 0.858), 'f': -1.80},
     # the shape from the earlier real-time model (panel lines, bumpers, vents), fitted to the photos
     'base_snap_skip': lambda X, F, Z: (F < -1.7) & (Z > 0.95),       # the wing
     'base_model': os.path.join(os.path.dirname(__file__), '..', 'base', 'nsx', 'model.gltf'),
