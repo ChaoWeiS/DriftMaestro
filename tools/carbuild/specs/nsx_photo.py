@@ -11,27 +11,14 @@ UP = '/mnt/user-data/uploads/'
 
 
 def _rear_cut(X, F, Z):
-    """The old model's back top (its round lumps over a filled-in tail): cut away, rebuilt in parts()."""
-    return (F < -1.62) & (Z > 0.76)
+    """The old model's back (behind the rear wheel arches): cut away, modelled in parts()."""
+    return F < -1.60
 
 
 SPEC = {
     'base_cut': _rear_cut,
-    # rebuilt from the photo hull (whose outline the photos give: the top flush back to the tail,
-    # the rear wings up to it at the corners), with the slot under the tail's top edge cut through
-    # the tail, measured on the grey car's photos. Side (bae0744e): wheelbase 2.53 m = 910 px,
-    # ground y 478: the top runs flat at 0.88 m back to the tail edge, 0.78 m behind the rear axle
-    # (F -2.01), level with the rear wings. Rear (792c9daf): the 330 mm plate = 188 px, the band's
-    # top at 0.88 m: the slot +-0.54 m wide from 0.78 to 0.86 m under a 2 cm band, the light bar
-    # under it down to 0.66 m, the tail face +-0.735 m (the light bar's outer ends). The top
-    # corners are round (the corner lights wrap up into them), the slot's ends round too.
-    'base_tail': {'f0': -2.05, 'f1': -1.58, 'z0': 0.75, 'r': 0.13, 'taper': 0.035, 'crown': 0.006,
-                  'half': [(-2.05, 0.72), (-2.0, 0.755), (-1.9, 0.795), (-1.75, 0.83), (-1.58, 0.845)],
-                  'top': [(-2.05, 0.878), (-1.58, 0.885)]},
-    'base_hull_region': lambda X, F, Z: F < 9,
-    'base_cut_planes': [((0, 1.62, 0), (0, 1, 0)), ((0, 0, 0.76), (0, 0, 1))],
-    'base_slot': {'x': 0.54, 'z': (0.781, 0.858), 'f': -1.80},
-    # the shape from the earlier real-time model (panel lines, bumpers, vents), fitted to the photos
+    'base_cut_planes': [((0, 1.60, 0), (0, 1, 0))],
+    'base_parts': True,
     'base_snap_skip': lambda X, F, Z: (F < -1.7) & (Z > 0.95),       # the wing
     'base_model': os.path.join(os.path.dirname(__file__), '..', 'base', 'nsx', 'model.gltf'),
     'photos': {
@@ -79,9 +66,142 @@ SPEC = {
 }
 
 
+def _ring(f, wb, wt, zb, zt, r, rb=0.02, n=5):
+    """A cross-section of the back at F = f: sides from wb (bottom) to wt (top), top corners of
+    radius r, bottom corners rb. Same point count for every ring."""
+    pts = []
+    def side(z):
+        return wb + (wt - wb) * (z - zb) / max(zt - zb, 1e-6)
+    for k in range(n + 1):                                  # bottom right corner
+        a = -math.pi / 2 + math.pi / 2 * k / n
+        pts.append((side(zb + rb) - rb + rb * math.cos(a), zb + rb + rb * math.sin(a)))
+    for k in range(n + 1):                                  # top right corner
+        a = math.pi / 2 * k / n
+        pts.append((wt - r + r * math.cos(a), zt - r + r * math.sin(a)))
+    half = pts[:]
+    left = [(-x, z) for x, z in reversed(half)]
+    ring = half + left
+    return [(x, -f, z) for x, z in ring]
+
+
+def _cut(bm, cutter):
+    """bm minus cutter (both bmesh), Blender's exact boolean."""
+    import bpy
+    me, ce = bpy.data.meshes.new('a'), bpy.data.meshes.new('c')
+    bm.to_mesh(me); cutter.to_mesh(ce); cutter.free()
+    ob, co = bpy.data.objects.new('a', me), bpy.data.objects.new('c', ce)
+    bpy.context.scene.collection.objects.link(ob); bpy.context.scene.collection.objects.link(co)
+    md = ob.modifiers.new('b', 'BOOLEAN'); md.operation, md.object, md.solver = 'DIFFERENCE', co, 'EXACT'
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.modifier_apply(modifier=md.name)
+    import bmesh
+    out = bmesh.new(); out.from_mesh(ob.data)
+    bpy.data.objects.remove(ob); bpy.data.objects.remove(co)
+    return out
+
+
+def _loft_bm(sections):
+    import bmesh
+    bm = bmesh.new()
+    rows = [[bm.verts.new(p) for p in s] for s in sections]
+    m = len(rows[0])
+    for j in range(len(rows) - 1):
+        for k in range(m):
+            bm.faces.new((rows[j][k], rows[j][(k + 1) % m], rows[j + 1][(k + 1) % m], rows[j + 1][k]))
+    bm.faces.new(rows[0]); bm.faces.new(list(reversed(rows[-1])))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return bm
+
+
+def _nsx_back(P):
+    """The NSX's back, modelled by hand from the grey car's photos (side bae0744e: wheelbase
+    2.53 m = 910 px, ground y 478; rear 792c9daf: the 330 mm plate = 188 px, the top at 0.88 m):
+      top flat at 0.883 m back to the tail face at F -2.01 (0.78 m behind the rear axle), level
+      with the rear wings; under its 2 cm band an open slot +-0.551 m, 0.784-0.855 m, ends round;
+      the light bar 0.657-0.775 across, corner lamps to +-0.72 wrapping up to the band; the bumper
+      below, its back 0.10 m further out (F -2.11), its top sloping down to 0.57 m, bottom 0.364 m;
+      the plate low on it; black below with the quad exhausts at +-0.47 / +-0.54, 0.29 m."""
+    import bmesh
+    from mathutils import Matrix
+    # upper body: F -1.60 (joins the old sides) to the tail face
+    up = [(-1.56, 0.875, 0.80, 0.895, 0.20), (-1.60, 0.87, 0.80, 0.892, 0.20), (-1.70, 0.86, 0.79, 0.886, 0.18), (-1.80, 0.84, 0.78, 0.883, 0.16),
+          (-1.90, 0.81, 0.76, 0.883, 0.14), (-1.96, 0.775, 0.735, 0.883, 0.13), (-2.005, 0.74, 0.705, 0.883, 0.12)]
+    bm = _loft_bm([_ring(f, wb, wt, 0.60, zt, r) for f, wb, wt, zt, r in up])
+    # the slot: a long opening with round ends, 25 cm deep
+    z0, z1, hx = 0.784, 0.855, 0.551
+    rr, zc = (z1 - z0) / 2, (z0 + z1) / 2
+    out = []
+    for k in range(9):
+        a = -math.pi / 2 + math.pi * k / 8
+        out.append((hx - rr + rr * math.cos(a), zc + rr * math.sin(a)))
+    for k in range(9):
+        a = math.pi / 2 + math.pi * k / 8
+        out.append((-hx + rr + rr * math.cos(a), zc + rr * math.sin(a)))
+    cutter = _loft_bm([[(x, 1.75, z) for x, z in out], [(x, 2.4, z) for x, z in out]])
+    bm = _cut(bm, cutter)
+    P.add(bm, 'paint', smooth_=True)
+    # the slot's inside, dark
+    P.box((0, 1.76, zc), (2 * hx, 0.01, z1 - z0 + 0.01), 'black')
+    P.box((0, 1.88, z0 + 0.002), (2 * hx - 0.04, 0.25, 0.004), 'black')
+    P.box((0, 1.88, z1 - 0.002), (2 * hx - 0.04, 0.25, 0.004), 'black')
+    # lights on the tail face (F -2.005 -> y 2.005), as the photo has them: one dark red lens
+    # right across under the slot, the pale reversing lamps either side of the red centre panel,
+    # and the corner lamps filling each corner from the slot's end up to the band, following the
+    # round corner (bright red over amber)
+    y = 2.009
+    P.box((0, y, 0.716), (2 * hx + 0.02, 0.008, 0.118), 'tail_dark')
+    P.box((0, y + 0.001, 0.716), (0.21, 0.008, 0.112), 'tail_dark')           # centre panel (the H)
+    for xe in (-0.107, 0.107):
+        P.box((xe, y + 0.002, 0.716), (0.006, 0.006, 0.112), 'chrome')        # its edges
+    P.box((0, y + 0.002, 0.722), (0.05, 0.004, 0.035), 'chrome')
+    for sx in (1, -1):
+        P.box((0.162 * sx, y + 0.001, 0.718), (0.085, 0.008, 0.075), 'clear')    # reversing lamps (pale)
+        wt, zt, rc = 0.705, 0.883, 0.12
+        cx, cz = wt - rc, zt - rc
+        outline = [(hx + 0.004, 0.657), (hx + 0.004, zt - 0.03)]
+        for k in range(9):
+            a = math.pi / 2 - math.pi / 2 * k / 8
+            outline.append((cx + (rc - 0.012) * math.cos(a), cz + (rc - 0.012) * math.sin(a)))
+        outline.append((wt - 0.012, 0.657))
+        for mat, lo, hi in (('tail_red', 0.74, 1.0), ('amber_dark', 0.0, 0.74)):
+            pts = []
+            for x, z in outline:
+                pts.append((x, min(max(z, lo), hi)))
+            bm2 = bmesh.new()
+            vs = [bm2.verts.new((x * sx, y + 0.001, z)) for x, z in pts]
+            vs2 = [bm2.verts.new((x * sx, y - 0.006, z)) for x, z in pts]
+            try:
+                bm2.faces.new(vs if sx > 0 else list(reversed(vs)))
+                bm2.faces.new(list(reversed(vs2)) if sx > 0 else vs2)
+            except ValueError:
+                pass
+            bmesh.ops.remove_doubles(bm2, verts=bm2.verts, dist=1e-4)
+            bmesh.ops.recalc_face_normals(bm2, faces=bm2.faces)
+            P.add(bm2, mat)
+    P.box((0, y + 0.001, 0.7795), (2 * hx, 0.008, 0.008), 'chrome')            # the lip under the slot
+    # bumper: its back 0.10 m further out, top sloping down from the light bar
+    bp = [(-1.56, 0.878, 0.66, 0.05), (-1.60, 0.875, 0.66, 0.05), (-1.75, 0.87, 0.66, 0.05), (-1.90, 0.85, 0.66, 0.05), (-2.0, 0.83, 0.66, 0.05),
+          (-2.06, 0.81, 0.615, 0.05), (-2.10, 0.78, 0.58, 0.05), (-2.115, 0.74, 0.565, 0.04)]
+    P.add(_loft_bm([_ring(f, w, w - 0.012, 0.364, zt, r, rb=0.05) for f, w, zt, r in bp]), 'paint', smooth_=True)
+    # the plate, low on the bumper (330 x 165 mm)
+    P.box((0, 2.12, 0.418), (0.33, 0.012, 0.165), 'trim')
+    # below: black, with the lower corner pieces in body colour and the quad exhausts
+    P.box((0, 1.92, 0.29), (1.48, 0.34, 0.15), 'black')
+    for sx in (1, -1):
+        P.box((0.70 * sx, 2.02, 0.325), (0.20, 0.16, 0.11), 'paint', bevel=0.02)
+        for x in (0.47, 0.537):
+            t = bmesh.new()
+            bmesh.ops.create_cone(t, cap_ends=True, segments=16, radius1=0.03, radius2=0.03, depth=0.24)
+            bmesh.ops.rotate(t, verts=t.verts, cent=(0, 0, 0), matrix=Matrix.Rotation(math.pi / 2, 3, 'X'))
+            bmesh.ops.translate(t, verts=t.verts, vec=(x * sx, 2.02, 0.289))
+            P.add(t, 'chrome', smooth_=True)
+            P.box((x * sx, 2.141, 0.289), (0.04, 0.004, 0.04), 'black')
+
+
 def parts(P, S):
     if S.get('base_model'):
-        return                                  # the back top comes from the hull (base_hull_region)
+        _nsx_back(P)
+        return
     for sx in (1, -1):
         # door mirrors in body colour, where the side (F 0.52, Z 0.80) and front photos have them
         P.box((0.93 * sx, -0.52, 0.81), (0.15, 0.10, 0.12), 'paint', bevel=0.035)

@@ -27,6 +27,6 @@
     ]
   },
   "normal_map": "x forward (image right), y = car left (image up), z up; colour = n*0.5+0.5",
-  "paint_luma": 0.562,
-  "paint_coverage": 0.598
+  "paint_luma": 0.442,
+  "paint_coverage": 0.607
 }
