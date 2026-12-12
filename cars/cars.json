@@ -218,6 +218,24 @@
    "name": "RX-7",
    "blurb": "Light 90s rotary coupe, nimble. 4.29 m.",
    "drive": "rwd"
+  },
+  {
+   "id": "supra",
+   "name": "Supra",
+   "blurb": "Long 90s twin-turbo GT, big wing. 4.52 m.",
+   "drive": "rwd"
+  },
+  {
+   "id": "evo6",
+   "name": "Lancer Evo VI",
+   "blurb": "Rally-bred AWD saloon with a tall wing. 4.35 m.",
+   "drive": "awd"
+  },
+  {
+   "id": "impreza",
+   "name": "Impreza 22B",
+   "blurb": "Wide AWD rally coupe. 4.37 m.",
+   "drive": "awd"
   }
  ]
 }

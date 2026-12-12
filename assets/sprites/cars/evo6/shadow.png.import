@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cisnf7sbn6qd0"
-path="res://.godot/imported/paint_uv.png-d16f2f2c1c311da2fae25233e90b1d15.ctex"
+uid="uid://df2jm5dgq3ukx"
+path="res://.godot/imported/shadow.png-7e61299d0e48c254d618af67898672fd.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/models/cars/ae86/paint_uv.png"
-dest_files=["res://.godot/imported/paint_uv.png-d16f2f2c1c311da2fae25233e90b1d15.ctex"]
+source_file="res://assets/sprites/cars/evo6/shadow.png"
+dest_files=["res://.godot/imported/shadow.png-7e61299d0e48c254d618af67898672fd.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
@@ -37,4 +37,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=0
+detect_3d/compress_to=1

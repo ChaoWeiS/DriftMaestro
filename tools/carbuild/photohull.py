@@ -40,7 +40,7 @@ def project(cam, X, F, Z):
     return u, v
 
 
-def load_mask(path, cam, cut):
+def load_mask(path, cam, cut, soft=False):
     from rembg import remove, new_session
     cache = '/tmp/carbuild_masks/' + os.path.basename(path) + '.mask.png'
     if not os.path.exists(cache):
@@ -64,7 +64,7 @@ def load_mask(path, cam, cut):
             else:
                 fl[:, x] = m[:, x]
         m = 0.5 * (m + fl)
-    return m > 0.5
+    return m if soft else m > 0.5
 
 
 # ----------------------------------------------------------------------------------------- carve
@@ -75,12 +75,30 @@ def carve(S, step=0.01):
     zs = np.arange(0.0, S['height'] + 0.08, step)
     X, F, Z = np.meshgrid(xs, fs, zs, indexing='ij')
     inside = np.ones(X.shape, bool)
+    # the photos' own soft outline (rembg's alpha, sampled between pixels): the surface then sits
+    # where each outline really is, between voxels, instead of on a 1 cm staircase
+    softf = np.ones(X.shape, np.float32)
     for name in [n for n in ('side', 'front', 'rear') if n in S['photos']]:
         P = S['photos'][name]
         cam = P['cam']
         m = load_mask(P['file'], cam, P.get('cut', []))
         H, W = m.shape
         u, v = project(cam, X, F, Z)
+        ms = load_mask(P['file'], cam, P.get('cut', []), soft=True).astype(np.float32)
+        import cv2
+        uu = (np.clip(u, 0, W - 1) if name == 'side' else u).astype(np.float32)
+        val = np.empty(X.shape, np.float32)
+        for k_ in range(X.shape[0]):                 # remap per X slice (cv2 is 2-D)
+            val[k_] = cv2.remap(ms, uu[k_], v[k_].astype(np.float32), cv2.INTER_LINEAR,
+                                borderMode=cv2.BORDER_CONSTANT, borderValue=-1)
+        outside = val < 0                            # out of frame: as the boolean rule below
+        if name == 'side':
+            val[outside] = 0
+        else:
+            val[outside] = (v >= H)[outside].astype(np.float32)
+        softf = np.minimum(softf, val)
+        if name == 'side':
+            side_soft = val.copy()
         ui, vi = np.round(u).astype(np.int32), np.round(v).astype(np.int32)
         ok = (ui >= 0) & (ui < W) & (vi >= 0) & (vi < H)
         # outside the frame: the side photo may crop the car's ends (keep), the front and rear
@@ -100,6 +118,25 @@ def carve(S, step=0.01):
         keep[ok] = m[vi[ok], ui[ok]]
         inside &= keep
         print('carved by', name, inside.sum())
+    if S.get('smooth_F') and 'side_soft' in locals():
+        # the body's width at each (F, Z) comes from the front / rear outlines seen end-on, so
+        # along the car (F) it carries their pixel noise as waves. Smooth it along F only (the
+        # side outline, which holds the detail along F, is kept as it is)
+        from scipy.ndimage import gaussian_filter1d
+        fr = np.where(side_soft > 0.5, softf, 0)
+        # the outer edge per (F, Z); holes inside the section (between the tyres, under the car)
+        # are left exactly as the photos carve them
+        inn = fr > 0.5
+        absx = np.abs(X)
+        e = np.where(inn, absx, 0).max(axis=0)
+        has = inn.any(axis=0).astype(np.float32)
+        sig = S['smooth_F'] / step
+        es = gaussian_filter1d(e * has, sig, axis=0) / np.maximum(gaussian_filter1d(has, sig, axis=0), 1e-6)
+        es = np.minimum(es, e + S.get('smooth_F_tol', 0.015)) * has       # never more than 1.5 cm past the photos
+        wfield = np.clip(0.5 + (es[None] - absx) / step, 0, 1).astype(np.float32)
+        band = absx >= (e - 0.04)[None]                                     # the outer 4 cm: the smoothed edge
+        softf = np.where(band, np.minimum(side_soft, wfield), softf)
+        inside = softf > 0.5
     # the plan view has no photo: round the corners to the spec's outline
     if 'plan' in S:
         from build import curve
@@ -120,21 +157,44 @@ def carve(S, step=0.01):
     # wheel arches, carved with the rest: (axle, radius, centre height), outboard of well_inner
     for (fa, r, zc) in S['arches']:
         inside &= ~((np.abs(X) > S['well_inner']) & ((F - fa) ** 2 + (Z - zc) ** 2 < r * r))
+    if 'carve_keep' in S:                       # what the silhouettes can't show (the spec traces it)
+        inside &= S['carve_keep'](X, F, Z)
+    # recesses traced on a photo (side intakes): the outermost `depth` of the body inside the outline
+    for (name, poly, depth) in S.get('pockets', []):
+        from matplotlib.path import Path
+        cam = S['photos'][name]['cam']
+        u, v = project(cam, X, F, Z)
+        inpoly = Path(np.array(poly, float)).contains_points(np.stack([u.ravel(), v.ravel()], 1)).reshape(X.shape)
+        xmax = np.where(inside, np.abs(X), 0).max(axis=0)          # the body's half width per (F, Z)
+        inside &= ~(inpoly & (np.abs(X) > xmax[None] - depth))
+    # the field for the surface: the soft photo outline, with what the spec cuts (arches, plan,
+    # fins, tunnel, pockets) taken away
+    photo_in = softf > 0.5
+    softf[photo_in & ~inside] = 0.0
+    softf[~photo_in & inside] = 0.5001
+    SMOOTH['field'] = (softf, inside.shape)
     return inside, xs, fs, zs, step
+
+
+SMOOTH = {'sigma': 1.0, 'taubin': 12}
 
 
 def hull_mesh(inside, xs, fs, zs, step, target_faces):
     import trimesh
     from skimage import measure
-    vol = np.pad(inside.astype(np.float32), 1)
-    vol = gaussian(vol, 1.0)
+    fld = SMOOTH.get('field')
+    if fld is not None and fld[1] == inside.shape:
+        vol = np.pad(fld[0], 1)
+    else:
+        vol = np.pad(inside.astype(np.float32), 1)
+    vol = gaussian(vol, SMOOTH['sigma'])
     verts, faces, _, _ = measure.marching_cubes(vol, 0.5, spacing=(step, step, step))
     verts -= step                                       # the padding
     verts[:, 0] += xs[0]
     verts[:, 1] += fs[0]
     verts[:, 2] += zs[0]
     tm = trimesh.Trimesh(verts, faces, process=True)
-    trimesh.smoothing.filter_taubin(tm, lamb=0.5, nu=-0.53, iterations=12)
+    trimesh.smoothing.filter_taubin(tm, lamb=0.5, nu=-0.53, iterations=SMOOTH['taubin'])
     if not tm.is_watertight:
         trimesh.repair.fill_holes(tm)
     trimesh.repair.fix_normals(tm)                     # outward: the arch cutting needs it
@@ -301,20 +361,70 @@ def make_glass(S, body, mats, sd=None, cabin=True):
     if not G:
         return
     me = body.data
-    # cut the body along every outline edge (both sides for the side photo)
+    # cut the body along every outline edge (both sides for the side photo). Each edge's plane
+    # (through the camera) cuts only the faces near that edge in the photo, so a densely traced
+    # outline (a point every 2 px) gives an exact boundary without slicing the rest of the car.
     bm = bmesh.new()
     bm.from_mesh(me)
+    CELL = 16.0
     for name, polys in G.items():
         cam = S['photos'][name]['cam']
-        for poly in polys:
-            for a, b in zip(poly, poly[1:] + poly[:1]):
-                C, r1 = cam_ray(cam, *a)
-                _, r2 = cam_ray(cam, *b)
-                n = np.cross(r1, r2)
-                for sx in ((1, -1) if name == 'side' else (1,)):
-                    co = (C[0] * sx, -C[1], C[2])
-                    no = (n[0] * sx, -n[1], n[2])
-                    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=co, plane_no=no)
+        for sx in ((1, -1) if name == 'side' else (1,)):
+            Cc, _ = cam_ray(cam, cam['cu'], cam['cv'])
+
+            def uv_of(f):
+                """The face's pixel box in this photo, or None when the photo can't see it."""
+                c = f.calc_center_median()
+                X, F, Z = c.x * sx, -c.y, c.z
+                if name == 'side':
+                    if X > 0.05:
+                        return None                      # the other side of the car
+                else:
+                    d = Cc - np.array([X, F, Z])
+                    if np.dot([f.normal.x * sx, -f.normal.y, f.normal.z], d) < 0:
+                        return None                      # facing away from this camera
+                P = np.array([(v.co.x * sx, -v.co.y, v.co.z) for v in f.verts])
+                Xv = -np.abs(P[:, 0]) if name == 'side' else P[:, 0]
+                u, v = project(cam, Xv, P[:, 1], P[:, 2])
+                return u.min(), v.min(), u.max(), v.max()
+            grid = {}
+
+            def put(f):
+                bb = uv_of(f)
+                if bb is None:
+                    return
+                for i in range(int(bb[0] // CELL), int(bb[2] // CELL) + 1):
+                    for j in range(int(bb[1] // CELL), int(bb[3] // CELL) + 1):
+                        grid.setdefault((i, j), []).append((f, bb))
+            for f in bm.faces:
+                put(f)
+            for poly in polys:
+                # cut along every 4th traced point (8 px chords: within 0.2 px of any curve
+                # tighter than 40 px radius); the glass test below uses every point
+                cp = poly[::4]
+                for a, b in zip(cp, cp[1:] + cp[:1]):
+                    C, r1 = cam_ray(cam, *a)
+                    _, r2 = cam_ray(cam, *b)
+                    n = np.cross(r1, r2)
+                    if np.linalg.norm(n) < 1e-12:
+                        continue
+                    sb = (min(a[0], b[0]) - 1, min(a[1], b[1]) - 1, max(a[0], b[0]) + 1, max(a[1], b[1]) + 1)
+                    near = set()
+                    for i in range(int(sb[0] // CELL), int(sb[2] // CELL) + 1):
+                        for j in range(int(sb[1] // CELL), int(sb[3] // CELL) + 1):
+                            for f, bb in grid.get((i, j), ()):
+                                if f.is_valid and bb[0] <= sb[2] and bb[2] >= sb[0] and bb[1] <= sb[3] and bb[3] >= sb[1]:
+                                    near.add(f)
+                    if not near:
+                        continue
+                    near = list(near)
+                    vs = list({v for f in near for v in f.verts})
+                    es = list({e for f in near for e in f.edges})
+                    res = bmesh.ops.bisect_plane(bm, geom=vs + es + near,
+                                                 plane_co=(C[0] * sx, -C[1], C[2]), plane_no=(n[0] * sx, -n[1], n[2]))
+                    for g_ in res['geom']:
+                        if isinstance(g_, bmesh.types.BMFace) and g_.is_valid:
+                            put(g_)
     # faces inside an outline, facing that photo's camera: glass
     if 'glass_tint' not in [m.name for m in me.materials]:
         me.materials.append(build.material('glass_tint', mats))
@@ -1284,6 +1394,8 @@ def main():
     sys.modules['carbuild'] = build
     sp.loader.exec_module(mod)
     S = mod.SPEC
+    SMOOTH['sigma'] = S.get('smooth_sigma', 1.0)
+    SMOOTH['taubin'] = S.get('taubin_iter', 12)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     # a base model can be fitted to another photo set than the one its texture comes from
     inside, xs, fs, zs, step = carve(dict(S, photos=S['fit_photos']) if 'fit_photos' in S else S)

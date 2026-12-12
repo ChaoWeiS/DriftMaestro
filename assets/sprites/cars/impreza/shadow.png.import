@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://crr4nete8bclo"
-path="res://.godot/imported/body_col.jpg-a801ec066b477b73da1f5f13684b009e.ctex"
+uid="uid://c1epkdgj0j2ey"
+path="res://.godot/imported/shadow.png-bb855b72fbaa9a0b588061c20ee6264e.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/models/cars/nsx/body_col.jpg"
-dest_files=["res://.godot/imported/body_col.jpg-a801ec066b477b73da1f5f13684b009e.ctex"]
+source_file="res://assets/sprites/cars/impreza/shadow.png"
+dest_files=["res://.godot/imported/shadow.png-bb855b72fbaa9a0b588061c20ee6264e.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=0
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
@@ -37,4 +37,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=0
+detect_3d/compress_to=1

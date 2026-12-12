@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://urb5ku08x3tf"
-path="res://.godot/imported/paint_uv.png-43952445194d1938abb6120f9c28e6e6.ctex"
+uid="uid://bpss7bj1ttnha"
+path="res://.godot/imported/paint_mask.png-5d46da87db7204c540d6490374cd868a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/models/cars/rx7/paint_uv.png"
-dest_files=["res://.godot/imported/paint_uv.png-43952445194d1938abb6120f9c28e6e6.ctex"]
+source_file="res://assets/sprites/cars/impreza/paint_mask.png"
+dest_files=["res://.godot/imported/paint_mask.png-5d46da87db7204c540d6490374cd868a.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
@@ -37,4 +37,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=0
+detect_3d/compress_to=1

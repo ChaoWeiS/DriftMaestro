@@ -152,8 +152,12 @@ sc.cycles.samples, sc.cycles.use_denoising = saved_samples, saved_denoise
 # the textured surfaces show that mask, flat "paint" parts are white and everything else black.
 # make_masks.py --rendered then uses it instead of guessing the paint by colour.
 puv = os.path.join(os.path.dirname(src), 'paint_uv.png')
-if os.path.exists(puv):
-    pimg = bpy.data.images.load(puv); pimg.colorspace_settings.name = 'Non-Color'
+# flat-coloured models (tools/toon_car.py) have no paint_uv.png: their "paint" material is the mask
+has_flat_paint = any(m.name.split('.')[0] == 'paint' for m in bpy.data.materials)
+if os.path.exists(puv) or has_flat_paint:
+    pimg = None
+    if os.path.exists(puv):
+        pimg = bpy.data.images.load(puv); pimg.colorspace_settings.name = 'Non-Color'
     def flat(name, v):
         m = bpy.data.materials.new(name); m.use_nodes = True; t = m.node_tree; t.nodes.clear()
         e = t.nodes.new('ShaderNodeEmission'); e.inputs['Color'].default_value = (v, v, v, 1)
@@ -167,7 +171,7 @@ if os.path.exists(puv):
     for ob in body_parts:
         for slot in ob.material_slots:
             m = slot.material
-            textured = m and m.use_nodes and any(n.type == 'TEX_IMAGE' and n.image for n in m.node_tree.nodes)
+            textured = pimg is not None and m and m.use_nodes and any(n.type == 'TEX_IMAGE' and n.image for n in m.node_tree.nodes)
             slot.material = tex_m if textured else (white if m and m.name.split('.')[0] == 'paint' else black)
     sc.cycles.samples = 8; sc.cycles.use_denoising = False
     sc.view_settings.view_transform = 'Raw'; sc.view_settings.exposure = 0.0
