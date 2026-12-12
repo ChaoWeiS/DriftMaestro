@@ -75,7 +75,7 @@ def carve(S, step=0.01):
     zs = np.arange(0.0, S['height'] + 0.08, step)
     X, F, Z = np.meshgrid(xs, fs, zs, indexing='ij')
     inside = np.ones(X.shape, bool)
-    for name in ('side', 'front', 'rear'):
+    for name in [n for n in ('side', 'front', 'rear') if n in S['photos']]:
         P = S['photos'][name]
         cam = P['cam']
         m = load_mask(P['file'], cam, P.get('cut', []))
@@ -664,10 +664,14 @@ def glass_test(S):
     from matplotlib.path import Path
     G = S.get('glass') or {}
     paths = {name: [Path(np.array(poly, float)) for poly in polys] for name, polys in G.items()}
+    cams = {name: S['photos'][name]['cam'] for name in G}
+    for k, (cam, polys) in enumerate(S.get('glass_extra', [])):   # outlines on other photos
+        paths['x%d' % k] = [Path(np.array(poly, float)) for poly in polys]
+        cams['x%d' % k] = cam
     def f(X, F, Z, nX, nF, nZ):
         for name, pl in paths.items():
-            cam = S['photos'][name]['cam']
-            if name == 'side':
+            cam = cams[name]
+            if cam['kind'] == 'side':
                 if abs(nX) < 0.3:
                     continue
                 u, v = project(cam, np.array(-abs(X)), np.array(F), np.array(Z))
@@ -1281,7 +1285,8 @@ def main():
     sp.loader.exec_module(mod)
     S = mod.SPEC
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    inside, xs, fs, zs, step = carve(S)
+    # a base model can be fitted to another photo set than the one its texture comes from
+    inside, xs, fs, zs, step = carve(dict(S, photos=S['fit_photos']) if 'fit_photos' in S else S)
     out_dir = os.path.join(ROOT, 'assets', 'models', 'cars', car)
     sd = None
     if S.get('base_model'):
@@ -1292,8 +1297,13 @@ def main():
             S.setdefault('photo_faces', lambda X, F, Z, nX, nF, nZ: (F < ar - 0.3 and nF < -0.3) or F < tail + 0.16)
             S.setdefault('photo_weight', lambda F: np.clip((ar - 0.1 - F) / 0.4, 0.0, 1.0))
         body, sd = load_base(S, inside, xs, fs, zs, step)
+        print('loaded base', flush=True)
         me = body.data
-        S['_hull'] = hull_mesh(inside, xs, fs, zs, step, 20000)
+        # the glass panes come from the photos the glass outlines were traced on
+        if 'fit_photos' in S:
+            S['_hull'] = hull_mesh(*carve(S), 20000)
+        else:
+            S['_hull'] = hull_mesh(inside, xs, fs, zs, step, 20000)
         if 'base_hull_region' in S:
             hull_patch_pending = True
     else:
@@ -1349,9 +1359,12 @@ def main():
     else:
         if 'base_hull_region' in S:
             hull_patch(S, body, mats)
+        import time as _t; _t0 = _t.time()
         if 'base_back' in S:
             back_trace(S, body, mats)
+        print('t back_trace %.0f s' % (_t.time() - _t0), flush=True)
         base_regions(S, body, mats)
+        print('t regions %.0f s' % (_t.time() - _t0), flush=True)
         if 'base_back' in S and S['base_back'].get('bake_with_these'):
             Sb = dict(S)
             Sb['photos'] = S['base_back']['photos']

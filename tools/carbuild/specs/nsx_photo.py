@@ -258,3 +258,12 @@ def parts(P, S):
         # door mirrors in body colour, where the side (F 0.52, Z 0.80) and front photos have them
         P.box((0.93 * sx, -0.52, 0.81), (0.15, 0.10, 0.12), 'paint', bevel=0.035)
         P.box((0.84 * sx, -0.55, 0.78), (0.07, 0.05, 0.035), 'black')
+
+
+# the old model is fitted to the grey car's photos (the ones the back is traced from)
+SPEC['fit_photos'] = SPEC['base_back']['photos']
+# and pulled onto those photos' outlines all round, not just at the back
+SPEC['photo_weight'] = lambda F: np.ones_like(F)
+# the rear side window traced on the grey car's side photo: its bottom edge runs straight from
+# (361, 170) to (537, 186), up the B pillar to (617, 86) - where the old model had opaque panel
+SPEC['glass_extra'] = [(SPEC['base_back']['photos']['side']['cam'], [[(361, 170), (617, 86), (537, 186)]])]
