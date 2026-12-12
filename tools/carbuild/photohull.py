@@ -622,6 +622,9 @@ def base_glass(S, body, mats, HV, HF):
     drop = []
     for f in bm.faces:
         c, n = f.calc_center_median(), f.normal
+        if 'base_cut' in S and S['base_cut'](np.array(c.x), np.array(-c.y - 0.08), np.array(c.z)):
+            drop.append(f)
+            continue
         hit = bvh.ray_cast(c + n * 0.03, -n, 0.12)
         if hit[0] is not None and hit[2] not in inner:
             drop.append(f)
@@ -678,6 +681,83 @@ def glass_test(S):
                 return True
         return False
     return f
+
+
+def hull_patch(S, body, mats):
+    """Part of a base model replaced by the photo hull (S['base_hull_region'], already cut out of
+    the model by base_cut), optionally with a slot cut through it (S['base_slot']: half width,
+    height range, how far in). Its faces are always baked from the photos; the slot is black."""
+    import bpy, bmesh
+    import build
+    HV, HF = S['_hull']
+    hme = bpy.data.meshes.new('HullPatch')
+    hme.from_pydata([(x, -f, z) for x, f, z in HV], [], [tuple(int(i) for i in t) for t in HF])
+    hme.update()
+    hob = bpy.data.objects.new('HullPatch', hme)
+    bpy.context.scene.collection.objects.link(hob)
+    bpy.context.view_layer.objects.active = hob
+    md = hob.modifiers.new('dec', 'DECIMATE')
+    md.ratio = min(1.0, 60000 / max(len(hme.polygons), 1))
+    bpy.ops.object.modifier_apply(modifier=md.name)
+    sl = S.get('base_slot')
+    if sl:
+        bm = bmesh.new()
+        bmesh.ops.create_cube(bm, size=1.0)
+        z0, z1 = sl['z']
+        f_in = sl['f']
+        sx, sy, sz = 2 * sl['x'], (f_in - (S['rear'] - 0.4)), z1 - z0
+        bmesh.ops.scale(bm, vec=(sx, abs(sy), sz), verts=bm.verts)
+        bmesh.ops.translate(bm, verts=bm.verts, vec=(0, -(f_in + S['rear'] - 0.4) / 2, (z0 + z1) / 2))
+        cme = bpy.data.meshes.new('slot')
+        bm.to_mesh(cme)
+        bm.free()
+        cob = bpy.data.objects.new('slot', cme)
+        bpy.context.scene.collection.objects.link(cob)
+        bo = hob.modifiers.new('slot', 'BOOLEAN')
+        bo.operation, bo.object, bo.solver = 'DIFFERENCE', cob, 'EXACT'
+        bpy.context.view_layer.objects.active = hob
+        bpy.ops.object.modifier_apply(modifier=bo.name)
+        bpy.data.objects.remove(cob, do_unlink=True)
+    reg = S['base_hull_region']
+    bm = bmesh.new()
+    bm.from_mesh(hme)
+    for co, no in S.get('base_hull_planes', []):
+        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=co, plane_no=no)
+    drop = [f for f in bm.faces if not reg(np.array(f.calc_center_median().x), np.array(-f.calc_center_median().y),
+                                             np.array(f.calc_center_median().z))]
+    bmesh.ops.delete(bm, geom=drop, context='FACES')
+    bm.normal_update()
+    me = body.data
+    names = [m.name for m in me.materials]
+    if 'black' not in names:
+        me.materials.append(build.material('black', mats))
+        names.append('black')
+    bi, ki = names.index('body'), names.index('black')
+    nb = 0
+    for f in bm.faces:
+        c = f.calc_center_median()
+        f.material_index = bi
+        if sl and abs(c.x) < sl['x'] + 0.01 and sl['z'][0] - 0.01 < c.z < sl['z'][1] + 0.01 and -c.y > S['rear'] - 0.3:
+            f.material_index = ki
+            nb += 1
+    bm.to_mesh(hme)
+    bm.free()
+    hme.materials.clear()
+    for m in me.materials:
+        hme.materials.append(m)
+    fp = hme.attributes.new('force_photo', 'INT', 'FACE')
+    for i in range(len(hme.polygons)):
+        fp.data[i].value = 1
+    for p in hme.polygons:
+        p.use_smooth = True
+    if 'old' in me.uv_layers and 'old' not in hme.uv_layers:
+        hme.uv_layers.new(name='old')
+    bpy.ops.object.select_all(action='DESELECT')
+    hob.select_set(True)
+    body.select_set(True)
+    bpy.context.view_layer.objects.active = body
+    bpy.ops.object.join()
+    print('hull patch: %d faces, %d in the slot' % (len(hme.polygons), nb))
 
 
 def base_regions(S, body, mats):
@@ -739,8 +819,13 @@ def base_regions(S, body, mats):
     interior = set()
     S['_interior'] = interior
     n_old = n_in = 0
+    fpl = bm.faces.layers.int.get('force_photo')
+    ki = names.index('black') if 'black' in names else -1
     for f in bm.faces:
-        if f.material_index == gi:
+        if f.material_index == gi or f.material_index == ki:
+            continue
+        if fpl is not None and f[fpl]:
+            f.material_index = bi
             continue
         c = f.calc_center_median()
         n = f.normal
@@ -992,6 +1077,18 @@ def load_base(S, inside, xs, fs, zs, step):
     for v, q in zip(body.data.vertices, Q):
         v.co = (q[0], -q[1], q[2])
     body.data.update()
+    if 'base_cut' in S:                           # the spec rebuilds this part of the shape itself
+        import bmesh as _b
+        bm = _b.new()
+        bm.from_mesh(body.data)
+        for co, no in S.get('base_cut_planes', []):       # straight seams first
+            _b.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=co, plane_no=no)
+        cut = [f for f in bm.faces if S['base_cut'](np.array(f.calc_center_median().x), np.array(-f.calc_center_median().y),
+                                                     np.array(f.calc_center_median().z))]
+        _b.ops.delete(bm, geom=cut, context='FACES')
+        bm.to_mesh(body.data)
+        bm.free()
+        print('base: cut %d faces for the spec to rebuild' % len(cut))
     body['inside_sdf'] = 1
     return body, sd
 
@@ -1022,6 +1119,8 @@ def main():
         body, sd = load_base(S, inside, xs, fs, zs, step)
         me = body.data
         S['_hull'] = hull_mesh(inside, xs, fs, zs, step, 20000)
+        if 'base_hull_region' in S:
+            hull_patch_pending = True
     else:
         V, Fc = hull_mesh(inside, xs, fs, zs, step, S.get('faces', 30000))
         print('hull', len(V), 'verts', len(Fc), 'faces')
@@ -1073,6 +1172,8 @@ def main():
         make_glass(S, body, mats)
         luma = bake(S, body, tmp)
     else:
+        if 'base_hull_region' in S:
+            hull_patch(S, body, mats)
         base_regions(S, body, mats)
         luma = bake(S, body, tmp)
         base_atlas(S, body, tmp, luma)

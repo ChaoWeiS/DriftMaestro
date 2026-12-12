@@ -10,23 +10,19 @@ UP = '/mnt/user-data/uploads/'
 
 
 
-def _rear_slot(Q):
-    # the NSX's tail: a thin blade spans the rear wings at the top (Z 0.97-1.01, side photo) and
-    # under it is an open slot; the old model filled it in as one block. Lower its middle to the
-    # trunk lid (0.80 at the tail, rising to the engine cover by F -1.6); the blade is a part.
-    X, F, Z = Q[:, 0], Q[:, 1], Q[:, 2]
-    wx = np.clip((0.58 - np.abs(X)) / 0.08, 0, 1)
-    t = np.clip((F + 1.95) / 0.35, 0, 1)
-    target = 0.80 + (1.02 - 0.80) * t * t * (3 - 2 * t)
-    w = wx * (F < -1.55)
-    Q = Q.copy()
-    Q[:, 2] = np.where(Z > target, Z - (Z - target) * w, Z)
-    return Q
+def _rear_cut(X, F, Z):
+    """The old model's back top (its round lumps over a filled-in tail): cut away, rebuilt in parts()."""
+    return (F < -1.62) & (Z > 0.80)
 
 
 SPEC = {
-    'base_edit': _rear_slot,
-    'base_parts': True,
+    'base_cut': _rear_cut,
+    # rebuilt from the photo hull (whose outline the photos give: the top flush back to the tail,
+    # the rear wings up to it at the corners), with the slot under the tail's top edge cut through
+    'base_hull_region': lambda X, F, Z: (F < -1.57) & (Z > 0.775),
+    'base_hull_planes': [((0, 1.57, 0), (0, 1, 0)), ((0, 0, 0.775), (0, 0, 1))],
+    'base_cut_planes': [((0, 1.62, 0), (0, 1, 0)), ((0, 0, 0.80), (0, 0, 1))],
+    'base_slot': {'x': 0.56, 'z': (0.895, 0.965), 'f': -1.93},
     # the shape from the earlier real-time model (panel lines, bumpers, vents), fitted to the photos
     'base_snap_skip': lambda X, F, Z: (F < -1.7) & (Z > 0.95),       # the wing
     'base_model': os.path.join(os.path.dirname(__file__), '..', 'base', 'nsx', 'model.gltf'),
@@ -68,7 +64,7 @@ SPEC = {
         'hub': ((0.08, 0.08, 0.09), 0.9, 0.35, (0, 0, 0), 0.0),
         'calliper': ((0.15, 0.15, 0.16), 0.6, 0.4, (0, 0, 0), 0.0),
     },
-    'paint_hsv': ((170, 10), 120, 60),
+    'paint_hsv': ((170, 10), 120, 95),         # (the dark red tail lights stay red)
     'patches': {'paint': (200, 14, 18), 'black': (12, 12, 14), 'glass': (18, 20, 24)},
     # the black canopy roof and the glass engine cover behind it
     'rules': lambda X, F, Z, nX, nF, nZ: {'black': (((Z > 0.98) & (F < 0.32) & (F > -1.85)) | ((Z > 1.08) & (F < 0.62))) & (nZ > 0.12) & (np.abs(X) < 0.72)},
@@ -77,17 +73,7 @@ SPEC = {
 
 def parts(P, S):
     if S.get('base_model'):
-        # the body's tail top: a band of bodywork from rear wing to rear wing, with the open slot
-        # under it (not a bolted-on wing: it runs into the wings and is painted with the body)
-        prof = [(-2.18, 0.862), (-2.17, 0.895), (-2.08, 0.912), (-1.98, 0.905), (-1.95, 0.89), (-2.0, 0.858), (-2.12, 0.85)]
-        secs = []
-        for x in np.linspace(-0.62, 0.62, 27):
-            a = abs(x) / 0.62
-            dz = -0.045 * a ** 4                       # the ends bend down into the rear wings
-            k = 1.0 - 0.55 * a ** 3                    # and pull forward with the tail's taper
-            secs.append([(x * (1 - 0.06 * a ** 6), -(-1.95 + (f + 1.95) * k), z + dz) for f, z in prof])
-        P.loft(secs, 'paint')
-        return
+        return                                  # the back top comes from the hull (base_hull_region)
     for sx in (1, -1):
         # door mirrors in body colour, where the side (F 0.52, Z 0.80) and front photos have them
         P.box((0.93 * sx, -0.52, 0.81), (0.15, 0.10, 0.12), 'paint', bevel=0.035)
