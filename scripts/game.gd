@@ -56,7 +56,7 @@ var _end_label: Label               # "Race ends in 23"
 var _table: PanelContainer          # results
 var _table_box: CenterContainer     # keeps it in the middle of the screen
 var _options_btn: Button            # brings the buttons back mid-race (no Tab on a tablet)
-var _view_bar: HBoxContainer        # ◀ View: Leader · behind ▶ (while racing)
+var _view_bar: HBoxContainer        # < View: Leader · behind > (while racing)
 var _view_label: Label
 var mode := ""                      # "", "single" or "multi"
 var solo_id := ""                   # single player: the one car ("solo" = keyboard/gamepad, else a phone's id)
@@ -1043,7 +1043,9 @@ func _build_controls() -> void:
 	_end_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
 	hud.add_child(_end_label)
 	_options_btn = Button.new()
-	_options_btn.text = "☰  Options"
+	# icons drawn here: the web build has no font fallback for the menu / arrow characters
+	_options_btn.text = "Menu"
+	_options_btn.icon = _ui_icon("menu")
 	_options_btn.focus_mode = Control.FOCUS_NONE
 	_options_btn.add_theme_font_size_override("font_size", 20)
 	_options_btn.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -1066,7 +1068,8 @@ func _build_controls() -> void:
 	_view_bar.visible = false
 	for step in [-1, 1]:
 		var b := Button.new()
-		b.text = "◀" if step < 0 else "▶"
+		b.icon = _ui_icon("left" if step < 0 else "right")
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size = Vector2(56, 52)
 		b.add_theme_font_size_override("font_size", 24)
@@ -1149,6 +1152,30 @@ func _step_view(step: int) -> void:
 func _step_angle(step: int) -> void:
 	$Camera.manual = false
 	director.step_angle(step)
+
+
+## A small white icon for a HUD button: "left", "right" (triangles) or "menu" (three bars).
+func _ui_icon(kind: String) -> ImageTexture:
+	var n := 28
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for y in n:
+		for x in n:
+			var a := 0.0
+			var fx := x + 0.5
+			var fy := y + 0.5
+			match kind:
+				"left", "right":
+					var u := fx if kind == "right" else n - fx      # tip at u = 22
+					var half := (22.0 - u) * 0.62                     # height shrinks to the tip
+					if u >= 7.0 and u <= 22.0:
+						a = clampf(half - absf(fy - n / 2.0) + 0.5, 0.0, 1.0)
+				"menu":
+					if fx >= 4 and fx <= n - 4:
+						for c in [8.0, 14.0, 20.0]:
+							a = maxf(a, clampf(1.75 - absf(fy - c) + 0.5, 0.0, 1.0))
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	return ImageTexture.create_from_image(img)
 
 
 ## A centred line of big outlined text, `at` of the way down the screen.
