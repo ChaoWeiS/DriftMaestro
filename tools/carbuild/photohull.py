@@ -987,6 +987,8 @@ def load_base(S, inside, xs, fs, zs, step):
         D *= S['photo_weight'](Q0[:, 1])[:, None]
     Q = Q0 + D
     print('base pulled onto the hull: mean %.3f m' % np.linalg.norm(D, axis=1).mean())
+    if 'base_edit' in S:                          # the spec's own reshaping (an NSX's rear slot)
+        Q = S['base_edit'](Q)
     for v, q in zip(body.data.vertices, Q):
         v.co = (q[0], -q[1], q[2])
     body.data.update()
