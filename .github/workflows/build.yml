@@ -60,14 +60,16 @@ jobs:
           # main -> site/ ; a broken main stops the deploy (the live site stays as it was)
           git worktree add -q /tmp/w_main origin/main
           WIN=""; [ "$GITHUB_REF_NAME" = main ] && WIN=$PWD/build/windows/DriftMaestro.exe
-          tools/ci_build.sh /tmp/w_main site "$WIN"
+          bash /tmp/w_main/tools/ci_build.sh /tmp/w_main site "$WIN"   # each branch builds with its own script
           # 3d -> site/3d/ ; if it fails on a push to 3d, stop; on a push to main, just leave it out
           if git rev-parse -q --verify origin/3d >/dev/null; then
             git worktree add -q /tmp/w_3d origin/3d
             WIN=""; [ "$GITHUB_REF_NAME" = 3d ] && WIN=$PWD/build/windows/DriftMaestro.exe
-            if ! tools/ci_build.sh /tmp/w_3d site/3d "$WIN" 3d-; then
+            if ! bash /tmp/w_3d/tools/ci_build.sh /tmp/w_3d site/3d "$WIN" 3d-; then
               [ "$GITHUB_REF_NAME" = 3d ] && exit 1
               echo "::warning::3d branch failed to build: /3d/ left out of this deploy"; rm -rf site/3d
+            else
+              ls -la site/3d/cars.pck   # the 3D models ride in this file: never deploy /3d/ without it
             fi
           fi
           rm -f site/.gdignore; ls -la site site/3d 2>/dev/null || true
