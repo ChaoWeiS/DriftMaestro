@@ -17,7 +17,7 @@ for MODE in "" setup single single-phone multi editor mountain bodies lobby; do
   ARGS=""; [ -n "$MODE" ] && ARGS="-- --autostart=$MODE"
   timeout 60 $GODOT --headless --quit-after 420 $ARGS 2>&1 | tee -a "$LOG" || true
 done
-if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|triangulation failed" "$LOG"; then
+if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource|Invalid call|Invalid access|triangulation failed" "$LOG"; then
   echo "::error::Script errors while running the game (see above)"; exit 1
 fi
 $GODOT --headless --export-release "Web" "$WEB/index.html"

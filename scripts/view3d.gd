@@ -494,7 +494,7 @@ func _make_car(car: DriftCar) -> Dictionary:
 			smoke.append(ps)
 	var e := {"smoke": smoke, "root": root, "model": model, "parts": parts, "part_base": parts.map(func(p): return p.transform),
 		"wheels": wheels, "spin": 0.0, "hint": -1, "body_id": car.body_id, "label": label, "mats": mats,
-		"stand_in": scene == null, "flat_paint": model.get_meta("paint", null), "extra_paint": extra_paint}
+		"stand_in": scene == null, "flat_paint": (model.get_meta("paint") if model.has_meta("paint") else null), "extra_paint": extra_paint}
 	return e
 
 

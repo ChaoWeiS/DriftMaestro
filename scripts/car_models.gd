@@ -11,7 +11,7 @@ extends Node
 signal models_ready
 
 const PACK := "cars.pck"
-const BODIES := ["gt", "ae86", "civic", "nsx", "r34", "gtr", "rx7"]
+const BODIES := ["gt", "ae86", "civic", "nsx", "r34", "gtr", "rx7", "supra", "evo6", "impreza"]
 const MODELS_DIR := "res://assets/models/cars/"
 const MARKER := "res://assets/models/cars/pack.txt"
 
@@ -21,6 +21,7 @@ static var progress := 0.0            ## 0..1 while downloading
 static var _scenes := {}              # model path -> PackedScene, once read
 static var status := ""               ## for the stand-in's name tag: "downloading", "reading", "failed (…)"
 static var _asked_at := {}            # model path -> when its background read was asked for (s)
+static var _retry_at := {}            # model path -> earliest time (s) to try reading it again after a failure
 var _queue: Array[String] = []        # no threads (the web build): models still to read, one a frame
 var _http: HTTPRequest
 var _tries := 0
@@ -47,7 +48,11 @@ func _process(_dt: float) -> void:
 	if not _queue.is_empty():
 		var p: String = _queue.pop_front()
 		if not _scenes.has(p):
-			_scenes[p] = load(p)
+			var loaded: Resource = load(p)
+			if loaded != null:
+				_scenes[p] = loaded
+			else:
+				_retry_at[p] = Time.get_ticks_msec() / 1000.0 + 3.0   # not ready yet: try again in a bit, don't give up for the session
 		if _queue.is_empty():
 			status = ""
 
@@ -85,16 +90,26 @@ static func scene(body: String) -> PackedScene:
 			return null
 	if _scenes.has(p):
 		return _scenes[p]
+	if Time.get_ticks_msec() / 1000.0 < float(_retry_at.get(p, 0.0)):
+		return null                           # a recent read failed (e.g. import not ready): wait, then retry
 	if not _threads():
-		_scenes[p] = load(p)                  # wanted now: read it now
-		return _scenes[p]
+		var now: Resource = load(p)           # wanted now: read it now
+		if now != null:
+			_scenes[p] = now
+		else:
+			_retry_at[p] = Time.get_ticks_msec() / 1000.0 + 3.0
+		return now
 	var st := ResourceLoader.load_threaded_get_status(p)
 	# still reading in the background (but never more than a few seconds: then read it now)
 	if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS and Time.get_ticks_msec() / 1000.0 - float(_asked_at.get(p, 0.0)) < 8.0:
 		return null
 	# finished in the background (taken once: keep it), or never asked / failed: read it now
-	_scenes[p] = ResourceLoader.load_threaded_get(p) if st == ResourceLoader.THREAD_LOAD_LOADED else load(p)
-	return _scenes[p]
+	var got: Resource = ResourceLoader.load_threaded_get(p) if st == ResourceLoader.THREAD_LOAD_LOADED else load(p)
+	if got != null:
+		_scenes[p] = got
+	else:
+		_retry_at[p] = Time.get_ticks_msec() / 1000.0 + 3.0   # failed reads are retried, not remembered as "no model"
+	return got
 
 
 func _fetch() -> void:
