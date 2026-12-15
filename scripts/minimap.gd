@@ -100,11 +100,12 @@ func _draw() -> void:
 	draw_circle(_off + _track.pose_at(_track.start_dist()).origin * _k, 6.0, Color(0.2, 0.83, 0.6))
 	if _track.open:
 		draw_circle(_off + _track.pose_at(_track.finish_dist()).origin * _k, 6.0, Color(0.96, 0.25, 0.37))
-	var mine: DriftCar = null
+	var mine: DriftCar = _followed()            # on the TV: the car the camera is on, picked out
 	for id in game.players:
 		var car: DriftCar = game.players[id].car
 		if game.mode == "single" and id == game.solo_id:
 			mine = car
+		if car == mine:
 			continue
 		var p := _off + car.position / DriftCar.METRE * _k
 		draw_circle(p, 8.0, Color(0, 0, 0, 0.7))
@@ -115,14 +116,32 @@ func _draw() -> void:
 		draw_circle(p, 8.0, mine.paint_color)
 
 
-## The car the zoomed map follows: yours in single player, else the race leader.
+## The car the zoomed map follows: yours in single player; on the TV, the car the camera is
+## following (the director's shot); else the race leader.
 func _focus() -> DriftCar:
 	if game.players.is_empty():
 		return null
 	if game.mode == "single" and game.players.has(game.solo_id):
 		return game.players[game.solo_id].car
+	var followed := _followed()
+	if followed:
+		return followed
 	var order: Array = game.standings()
 	return game.players[order[0]].car if not order.is_empty() else null
+
+
+## The car the TV's camera is on, when it is on one (not the whole-field view).
+func _followed() -> DriftCar:
+	var d = game.get("director")
+	if d == null or game.mode == "single":
+		return null
+	var shot: Dictionary = d.shot
+	if String(shot.get("kind", "all")) == "all":
+		return null
+	var ids: Array = shot.get("ids", [])
+	if ids.is_empty() or not game.players.has(ids[0]):
+		return null
+	return game.players[ids[0]].car
 
 
 func _draw_zoomed(me: DriftCar) -> void:
