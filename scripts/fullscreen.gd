@@ -14,6 +14,7 @@ const JS := """
   var d = document, b = d.createElement('button');
   var on = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
   var off = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
+  b.id = 'dmfs';
   b.title = 'Full screen (F)';
   b.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:20;width:48px;height:48px;padding:11px;' +
     'border:0;border-radius:12px;background:rgba(0,0,0,.5);cursor:pointer;transition:opacity .5s;line-height:0';
@@ -45,12 +46,19 @@ const JS := """
   d.addEventListener('mousemove', wake);
   d.addEventListener('touchstart', wake);
   show(); wake();
+  if (window.dmFsHidden) b.style.display = 'none';
   d.body.appendChild(b);
 })();
 """
 
 
 var _typing := false
+
+
+## No button (a phone driving: the touch controls go full screen by themselves).
+static func hide_button() -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.dmFsHidden = true; var b = document.getElementById('dmfs'); if (b) b.style.display = 'none';")
 
 
 func _ready() -> void:

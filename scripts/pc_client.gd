@@ -11,6 +11,7 @@ const SETTINGS := "user://pc_driver.cfg"
 # the bits of the TV game the 3D view and mini-map look at
 var track: Track
 var cars_root := Node2D.new()
+var skid_layer := Node2D.new()    # the cars lay their skid marks here (drawn by the 3D view, not in 2D)
 var players := {}                 # id -> {car, name, last, off_p, off_r, v_long, ...}
 var mode := "single"              # mini-map: follow me
 var solo_id := ""
@@ -54,6 +55,9 @@ var _cars_data := {}
 
 func _ready() -> void:
 	add_child(Fullscreen.new())        # full-screen button and F key (not while typing)
+	skid_layer.add_to_group("skid_layer")
+	skid_layer.visible = false
+	add_child(skid_layer)
 	add_child(cars_root)
 	cars_root.visible = false
 	_cars_data = DriftCar.cars_data()
@@ -249,6 +253,7 @@ func _touch_mode() -> void:
 	get_tree().root.content_scale_factor = 1.5     # bigger text and buttons on a small screen (the form scrolls)
 	if _help:
 		_help.visible = false
+	Fullscreen.hide_button()                       # it sat on the gas pedal; a touch goes full screen anyway
 	_sync_controls_picker()
 	if _go_row and _name_in:
 		# JOIN RACE up under your name: a phone screen shows only the top of the panel
@@ -520,6 +525,8 @@ func _handle(text: String) -> void:
 ## The track the TV is showing: this build has its own copy (with the road heights and hills);
 ## a track drawn in the TV's editor is built from the outline the TV sends (flat).
 func _load_track(m: Dictionary) -> void:
+	for c in skid_layer.get_children():
+		c.queue_free()
 	_walls = float(m.get("walls", 0.0))
 	var name := String(m.get("name", ""))
 	for f in Track.list_files():
@@ -601,6 +608,7 @@ func _advance(dt: float) -> void:
 		car.position = (p.base_p as Vector2) + (p.vel as Vector2) * age * DriftCar.METRE + (p.off_p as Vector2) * fade
 		car.velocity = p.vel
 		car.speed = (p.vel as Vector2).length()
+		car._lay_skids(car.is_sliding())
 		# body lean, dive and squat (as car.gd)
 		var lat_g := float(p.v_long) * -float(p.yaw)
 		car.set("_roll", lerpf(float(car.get("_roll")), clampf(lat_g * 0.007, -0.1, 0.1), 1.0 - exp(-8.0 * dt)))
@@ -701,6 +709,10 @@ func _update_hud(dt: float) -> void:
 		var stt := int(_fb.get("st", 0))
 		_touch.show_start = (stt == 0 or stt == 3) and int(_fb.get("host", 0)) == 1
 	_tach.visible = me != null and not _fb.is_empty()
+	if _my_id != "" and track == null:
+		_center.text = "Loading the race…"           # not just an empty green field
+	elif _center.text == "Loading the race…":
+		_center.text = ""
 	if _touch and _touch.visible:
 		# a phone: the rev counter beside the pedals, not over the road
 		var r := _touch.tach_rect()
