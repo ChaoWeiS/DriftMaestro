@@ -102,6 +102,7 @@ func _process(_dt: float) -> void:
 		_walls_built = walls_now
 		_build_track(game.track)
 	_sync_cars()
+	_sync_skids()
 	if chase != null and _cars.has(chase) and cam_mode < CHASE_VIEWS.size():
 		_follow_chase(_dt)
 	elif _spectating():
@@ -627,6 +628,86 @@ func _place_car(car: DriftCar, e: Dictionary) -> void:
 		label.text += "\n(car %s)" % (("downloading %d%%" % roundi(CarModels.progress * 100.0)) if st == "downloading" else (st if st != "" else "loading"))
 	label.modulate = car.paint_color.lightened(0.35)
 	label.visible = game.get("players").size() > 1 and car != chase   # not over your own car
+
+
+# ---------------------------------------------------------------- skid marks
+# The cars lay their marks as lines in the 2D skid layer (hidden under the 3D view); each line
+# becomes a thin dark strip lying on the road. Only lines whose point count changed are rebuilt.
+const SKID_HALF := 0.11             ## half a tyre's width, metres
+const SKID_LIFT := 0.025            ## above the surface (no flicker with the road)
+var _skids := {}                    # Line2D -> {mi, n, ys, hint}
+var _skid_root: Node3D
+static var _skid_mat: StandardMaterial3D
+
+func _sync_skids() -> void:
+	var layer := game.get("skid_layer") as Node2D
+	if layer == null or track == null:
+		return
+	if _skid_root == null:
+		_skid_root = Node3D.new()
+		add_child(_skid_root)
+	if _skid_mat == null:
+		_skid_mat = StandardMaterial3D.new()
+		_skid_mat.albedo_color = Color(0.03, 0.03, 0.03, 0.55)
+		_skid_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_skid_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_skid_mat.roughness = 1.0
+	var seen := {}
+	for c in layer.get_children():
+		var line := c as Line2D
+		if line == null or line.is_queued_for_deletion():
+			continue
+		seen[line] = true
+		var e: Dictionary = _skids.get(line, {})
+		if e.is_empty():
+			var mi := MeshInstance3D.new()
+			mi.mesh = ImmediateMesh.new()
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.material_override = _skid_mat
+			_skid_root.add_child(mi)
+			e = {mi = mi, n = 0, ys = PackedFloat32Array(), hint = -1}
+			_skids[line] = e
+		var n := line.get_point_count()
+		if n != int(e.n):
+			_build_skid(line, e)
+	for k in _skids.keys():
+		if not seen.has(k):
+			(_skids[k].mi as Node).queue_free()
+			_skids.erase(k)
+
+
+func _build_skid(line: Line2D, e: Dictionary) -> void:
+	var n := line.get_point_count()
+	e.n = n
+	var im := (e.mi as MeshInstance3D).mesh as ImmediateMesh
+	im.clear_surfaces()
+	if n < 2:
+		return
+	var pts := PackedVector2Array()
+	pts.resize(n)
+	for k in n:
+		pts[k] = line.get_point_position(k) / M
+	var ys: PackedFloat32Array = e.ys
+	while ys.size() < n:                 # heights of the new points only (the old ones stay put)
+		var p := pts[ys.size()]
+		var h: int = e.hint
+		var i := track.nearest(p, h, 60) if h >= 0 else track.nearest(p)
+		e.hint = i
+		ys.append(_surface_y(p, i) + SKID_LIFT)
+	e.ys = ys
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	var last := Vector2.ZERO
+	for k in n:
+		var t := (pts[mini(k + 1, n - 1)] - pts[maxi(k - 1, 0)]).normalized()
+		if last != Vector2.ZERO and (t == Vector2.ZERO or t.dot(last) < 0.5):
+			t = last                         # a kink or a back-step: keep the strip from twisting
+		last = t
+		var side := Vector2(-t.y, t.x) * SKID_HALF
+		im.surface_set_normal(Vector3.UP)
+		im.surface_add_vertex(_g(pts[k] + side, ys[k]))
+		im.surface_set_normal(Vector3.UP)
+		im.surface_add_vertex(_g(pts[k] - side, ys[k]))
+	im.surface_end()
 
 
 static var _smoke_mat: StandardMaterial3D
