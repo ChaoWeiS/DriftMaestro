@@ -261,9 +261,10 @@ func _follow_chase(dt: float) -> void:
 	camera.far = 3000.0
 	sun.directional_shadow_max_distance = 120.0
 	if String(v[0]) == "cockpit":
-		_cockpit.show_for(root)
-		# the driver's head: left seat, just behind the middle, turning and tilting with the car
-		var eye := root.global_transform * Vector3(0.36, 1.3, -0.6)
+		# the driver's head, in the seat behind the steering wheel (each model's own: model.json)
+		var local_eye: Vector3 = _cars[car].cockpit
+		_cockpit.show_for(root, _cars[car].mirrors)
+		var eye := root.global_transform * local_eye
 		camera.global_transform = Transform3D(root.global_transform.basis * Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, deg_to_rad(-5.0)), eye)
 		camera.near = 0.03
 		_chase_dir = car.forward()
@@ -462,6 +463,7 @@ func _make_car(car: DriftCar) -> Dictionary:
 	var two_sided := bool(info.get("double_sided", false))
 	var mats: Array[ShaderMaterial] = []
 	var extra_paint: Array[BaseMaterial3D] = []
+	var mirror_nodes := {}
 	for n in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -490,6 +492,8 @@ func _make_car(car: DriftCar) -> Dictionary:
 				var dm := (sm as BaseMaterial3D).duplicate() as BaseMaterial3D
 				dm.cull_mode = BaseMaterial3D.CULL_DISABLED
 				mi.set_surface_override_material(s, dm)
+		if mi.name.begins_with("Mirror_"):
+			mirror_nodes[String(mi.name).substr(7)] = mi       # the glass (tools/toon_cockpit.py)
 		if mi.name.begins_with("Wheel_"):
 			var key := String(mi.name).substr(6)
 			if not wheels.has(key):
@@ -522,8 +526,25 @@ func _make_car(car: DriftCar) -> Dictionary:
 			smoke.append(ps)
 	var e := {"smoke": smoke, "root": root, "model": model, "parts": parts, "part_base": parts.map(func(p): return p.transform),
 		"wheels": wheels, "spin": 0.0, "hint": -1, "body_id": car.body_id, "label": label, "mats": mats,
-		"stand_in": scene == null, "flat_paint": (model.get_meta("paint") if model.has_meta("paint") else null), "extra_paint": extra_paint}
+		"stand_in": scene == null, "flat_paint": (model.get_meta("paint") if model.has_meta("paint") else null), "extra_paint": extra_paint,
+		"cockpit": _vec(info.get("cockpit"), Vector3(0.36, 1.3, -0.6)), "mirrors": _mirror_spots(info.get("mirrors", {}), mirror_nodes)}
 	return e
+
+
+## The driver's eye point and mirrors from model.json (tools/toon_cockpit.py), Godot's axes.
+static func _vec(a, fallback: Vector3) -> Vector3:
+	return Vector3(float(a[0]), float(a[1]), float(a[2])) if a is Array and a.size() == 3 else fallback
+
+
+static func _mirror_spots(info: Dictionary, nodes: Dictionary) -> Dictionary:
+	var out := {}
+	for k in nodes:
+		if not info.has(k):
+			continue
+		var m: Dictionary = info[k]
+		out[k] = {"node": nodes[k], "centre": _vec(m.get("centre"), Vector3.ZERO),
+			"normal": _vec(m.get("normal"), Vector3.BACK).normalized(), "size": m.get("size", [0.16, 0.1])}
+	return out
 
 
 func _place_car(car: DriftCar, e: Dictionary) -> void:

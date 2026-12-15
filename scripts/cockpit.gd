@@ -1,9 +1,10 @@
 class_name Cockpit
 extends Node
-## The cockpit view's surroundings (3d branch): a roof edge and windscreen pillars drawn round the
-## screen, a rear-view mirror hanging from the roof and two door mirrors. Each mirror is a small
-## extra camera looking backwards, shown flipped like a real mirror. Only renders while the
-## cockpit view is on (View3D calls show_for / hide_all).
+## The cockpit view's mirrors (3d branch). Cars whose model has its mirror glass as parts
+## (tools/toon_cockpit.py) show the view behind right in that glass: each is a small extra camera
+## at the mirror, looking back the way a driver would set it. Models without them get
+## the older look: a roof edge and pillars drawn round the screen, with a rear-view mirror and two
+## door mirrors on it. Only renders while the cockpit view is on (View3D calls show_for / hide_all).
 
 const REAR_RES := Vector2i(520, 150)
 const SIDE_RES := Vector2i(260, 170)
@@ -11,6 +12,8 @@ const SIDE_RES := Vector2i(260, 170)
 var _layer: CanvasLayer
 var _frame: Control
 var _mirrors := {}          # name -> {vp: SubViewport, cam: Camera3D, rect: TextureRect}
+var _glass := {}            # the model's mirrors: L / R / C -> {vp, cam, mat}
+var _lit: Array[MeshInstance3D] = []     # mirror glass showing a view now (put back in hide_all)
 
 
 func _ready() -> void:
@@ -53,16 +56,77 @@ func hide_all() -> void:
 	_layer.visible = false
 	for m in _mirrors.values():
 		(m.vp as SubViewport).render_target_update_mode = SubViewport.UPDATE_DISABLED
+	for g in _glass.values():
+		(g.vp as SubViewport).render_target_update_mode = SubViewport.UPDATE_DISABLED
+	for mi in _lit:
+		if is_instance_valid(mi):
+			mi.material_override = null
+	_lit.clear()
 
 
-## Place the mirror cameras on the car (root: the car's 3D node, nose along its +Z, left +X).
-func show_for(root: Node3D) -> void:
-	_layer.visible = true
+## One of the model's mirrors: its own small camera, drawn into a material for its glass.
+func _glass_for(k: String) -> Dictionary:
+	if _glass.has(k):
+		return _glass[k]
+	var vp := SubViewport.new()
+	vp.size = Vector2i(320, 200)
+	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	vp.msaa_3d = Viewport.MSAA_DISABLED
+	vp.positional_shadow_atlas_size = 0
+	add_child(vp)
+	var cam := Camera3D.new()
+	cam.near = 0.05
+	cam.far = 900.0
+	cam.current = true
+	cam.cull_mask = 1                   # not your own car (layer 2): it would block the glass
+	cam.keep_aspect = Camera3D.KEEP_HEIGHT
+	vp.add_child(cam)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_texture = vp.get_texture()
+	# a mirror shows the car's left on its left: the camera's picture flipped side to side
+	mat.uv1_scale = Vector3(-1, 1, 1)
+	mat.uv1_offset = Vector3(1, 0, 0)
+	_glass[k] = {"vp": vp, "cam": cam, "mat": mat}
+	return _glass[k]
+
+
+## Place the mirror cameras on the car (root: the car's 3D node, nose along its +Z, left +X;
+## mirrors: the model's own mirror glass, View3D._mirror_spots).
+func show_for(root: Node3D, mirrors := {}) -> void:
 	if root.get_meta("own_layer", false) == false:
 		for mi in root.find_children("*", "VisualInstance3D", true, false):
 			(mi as VisualInstance3D).layers = 2     # the main camera sees it, the mirrors don't
 		root.set_meta("own_layer", true)
 	var t := root.global_transform
+	if not mirrors.is_empty():
+		_layer.visible = false
+		for m in _mirrors.values():
+			(m.vp as SubViewport).render_target_update_mode = SubViewport.UPDATE_DISABLED
+		for k in mirrors:
+			var spot: Dictionary = mirrors[k]
+			var g := _glass_for(k)
+			var mc := t * (spot.centre as Vector3)
+			# aimed the way a driver sets them: straight back, the door mirrors turned a little out
+			# (their glass, taken as it sits in the model, mostly shows the road beside the car)
+			var yaw := {"L": -12.0, "R": 12.0}.get(k, 0.0) as float
+			var cam := g.cam as Camera3D
+			cam.global_transform = Transform3D(t.basis * Basis(Vector3.UP, deg_to_rad(yaw)) * Basis(Vector3.RIGHT, deg_to_rad(-3.0)), mc)
+			cam.near = 0.1
+			var size: Array = spot.size
+			var w := maxf(float(size[0]), 0.02)
+			var h := maxf(float(size[1]), 0.02)
+			var hfov := 40.0 if k == "C" else 34.0             # what's across the glass, side to side
+			cam.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(hfov) * 0.5) * h / w))
+			var vp := g.vp as SubViewport
+			vp.size = Vector2i(320, maxi(32, int(320.0 * h / w)))
+			vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+			var mi := spot.node as MeshInstance3D
+			if is_instance_valid(mi) and mi.material_override != g.mat:
+				mi.material_override = g.mat
+				_lit.append(mi)
+		return
+	_layer.visible = true
 	var back := Basis.IDENTITY                     # looking along +Z (Camera looks down -Z) = backwards
 	var spots := {
 		"rear": [Vector3(0.0, 1.3, 0.25), 0.0, -2.0],      # inside, at the roof: through the back window

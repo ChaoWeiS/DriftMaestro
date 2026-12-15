@@ -1,1 +1,59 @@
-{"built": "tools/toon_car.py", "source": "LePoint_BAT TOON Japan (Sketchfab, CC BY 4.0)"}
+{
+ "built": "tools/toon_car.py",
+ "source": "LePoint_BAT TOON Japan (Sketchfab, CC BY 4.0)",
+ "cockpit": [
+  -0.34,
+  1.0084,
+  -0.09
+ ],
+ "mirrors": {
+  "L": {
+   "centre": [
+    0.7996,
+    0.8695,
+    0.4562
+   ],
+   "normal": [
+    -0.3167,
+    0.0309,
+    -0.948
+   ],
+   "size": [
+    0.158,
+    0.095
+   ]
+  },
+  "R": {
+   "centre": [
+    -0.7996,
+    0.8696,
+    0.4562
+   ],
+   "normal": [
+    0.3167,
+    0.0309,
+    -0.948
+   ],
+   "size": [
+    0.158,
+    0.095
+   ]
+  },
+  "C": {
+   "centre": [
+    0.0,
+    1.1337,
+    0.2028
+   ],
+   "normal": [
+    0.0013,
+    -0.0118,
+    -0.9999
+   ],
+   "size": [
+    0.205,
+    0.047
+   ]
+  }
+ }
+}
