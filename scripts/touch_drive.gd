@@ -4,8 +4,8 @@ extends Control
 ## two ways as the phone controller page (server/public/index.html):
 ##   wheel  the steering wheel under the left thumb (circle your thumb round it, up to 3/4 of a turn
 ##          each way; let go and it follows the car back to centre), handbrake and pedals on the right
-##   tilt   hold the phone sideways and turn it like a wheel; brake on the left, gas and the handbrake
-##          above it on the right
+##   tilt   hold the phone sideways and turn it like a wheel; brake and the handbrake above it on the
+##          left, gas on the right
 ## Plus buttons for what a keyboard does: switch Wheel / Tilt, camera, start the race, leave.
 ## Tilt reads the phone's motion sensor through the page (installed once, see _install_js); iPhones
 ## ask for permission on the first touch.
@@ -164,7 +164,7 @@ func _pads() -> Dictionary:
 	var hb := s.y * 0.13          # handbrake button
 	if mode == "tilt":
 		return {
-			"hand": Rect2(Vector2(s.x - m * 1.5 - pw, s.y - m - ph - hb - 10), Vector2(pw, hb)),
+			"hand": Rect2(Vector2(m * 1.5, s.y - m - ph - hb - 10), Vector2(pw, hb)),
 			"brake": Rect2(Vector2(m * 1.5, s.y - m - ph), Vector2(pw, ph)),
 			"gas": Rect2(Vector2(s.x - m * 1.5 - pw, s.y - m - ph), Vector2(pw, ph)),
 		}

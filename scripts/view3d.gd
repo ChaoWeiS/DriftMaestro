@@ -1046,7 +1046,9 @@ func _build_terrain(t: Track, mat: Material) -> void:
 	var w := int(T.w); var h := int(T.h); var cell := float(T.cell)
 	var x0 := float(T.x0); var y0 := float(T.y0)
 	var zs: Array = T.z
-	var k := maxi(1, int(round(cell / 7.0)))       # fine squares per coarse square, each way
+	# fine squares per coarse square, each way: ~7 m squares near the road (a phone: ~14 m, a quarter
+	# of the work and the triangles; building this is most of the wait for a hill track there)
+	var k := maxi(1, int(round(cell / (14.0 if light else 7.0))))
 	var fc := cell / k
 	var fw := (w - 1) * k + 1
 	var fh := (h - 1) * k + 1
@@ -1068,9 +1070,12 @@ func _build_terrain(t: Track, mat: Material) -> void:
 					dist[idx] = d
 					ralt[idx] = t.alt[i]
 				if d < REACH:
-					for qy in [mini(iy / k, h - 2), maxi(0, (iy - 1) / k)]:
-						for qx in [mini(ix / k, w - 2), maxi(0, (ix - 1) / k)]:
-							near[qy * (w - 1) + qx] = 1
+					# the (up to four) coarse squares this fine point is a corner of (no arrays made here:
+					# this runs a million times on the long tracks)
+					var qy0 := mini(iy / k, h - 2); var qy1 := maxi(0, (iy - 1) / k)
+					var qx0 := mini(ix / k, w - 2); var qx1 := maxi(0, (ix - 1) / k)
+					near[qy0 * (w - 1) + qx0] = 1; near[qy0 * (w - 1) + qx1] = 1
+					near[qy1 * (w - 1) + qx0] = 1; near[qy1 * (w - 1) + qx1] = 1
 	# height at a fine grid point: the hills, pulled down/up to just under the nearest road
 	var hgt := PackedFloat32Array(); hgt.resize(fw * fh)
 	for iy in fh:
