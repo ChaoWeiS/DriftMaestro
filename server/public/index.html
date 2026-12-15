@@ -64,7 +64,7 @@
   #pos { position: absolute; top: max(8px, env(safe-area-inset-top)); right: 120px; font-size: 40px; font-weight: 800;
     text-shadow: 0 2px 6px #000; font-variant-numeric: tabular-nums; line-height: 1; }
   #pos small { font-size: 18px; font-weight: 600; color: #d0d4dc; }
-  body.tilt #pos { right: calc(max(12px, env(safe-area-inset-right)) + 134px); }
+  body.land #pos { right: calc(max(12px, env(safe-area-inset-right)) + 134px); }
   /* "Final lap!", "2 laps to go", "Race ends in 20": top middle, just under the map and the drift badge */
   #banner { position: absolute; left: 50%; top: calc(max(8px, env(safe-area-inset-top)) + 114px); transform: translateX(-50%);
     padding: 6px 18px; border-radius: 99px; background: #000b; font-size: 20px; font-weight: 800; letter-spacing: 1px;
@@ -77,7 +77,7 @@
   #startRace { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); padding: 14px 34px; border: 0;
     border-radius: 99px; background: var(--paint); color: #111; font: inherit; font-size: 22px; font-weight: 800;
     letter-spacing: 1px; box-shadow: 0 4px 14px #0008; z-index: 3; }
-  body.tilt #startRace { top: 26%; }
+  body.land #startRace { top: 26%; }
   #status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #000a;
     font-size: 18px; text-align: center; padding: 20px; }
 
@@ -170,13 +170,13 @@
   /* mini-map: the whole track, every car a dot (yours ringed in white) */
   #screen #minimap { position: absolute; inset: auto; top: max(8px, env(safe-area-inset-top)); right: 8px; width: 104px; height: 104px;
     pointer-events: auto; z-index: 2; }
-  body.tilt #screen #minimap { right: max(12px, env(safe-area-inset-right)); width: 120px; height: 120px; }
+  body.land #screen #minimap { right: max(12px, env(safe-area-inset-right)); width: 120px; height: 120px; }
   /* rev counter + speed + gear, tucked into the bottom-right corner of the road view */
   #screen #tach { position: absolute; inset: auto; right: 6px; bottom: 6px; width: min(200px, 51%); height: 96px; pointer-events: none; }
   body.tilt #screen #tach { right: calc(19% + max(12px, env(safe-area-inset-right)) + 10px); bottom: max(10px, env(safe-area-inset-bottom)); width: 210px; height: 100px; }
 
   /* mode picker on the join screen */
-  #modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(320px, 100%); }
+  #modes { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; width: min(320px, 100%); }
   #modes button { padding: 12px 10px; border-radius: 14px; border: 2px solid #2a2f3a; background: var(--panel); color: var(--text);
     font: inherit; text-align: center; }
   #modes button b { display: block; font-size: 18px; margin-bottom: 4px; }
@@ -215,17 +215,30 @@
   /* tilt mode: landscape, full-screen view, pedals at the sides */
   #tiltControls { display: none; position: absolute; inset: 0; pointer-events: none; }
   body.tilt #tiltControls { display: block; }
-  body.tilt #dash { grid-template-rows: 100% 0; }
+  body.land #dash { grid-template-rows: 100% 0; }
   body.tilt #cockpit { display: none; }
-  body.tilt #big { top: 40%; }
-  body.tilt #menuBtn { left: max(12px, env(safe-area-inset-left)); bottom: auto; top: 22%; }
-  body.tilt #menu { left: max(12px, env(safe-area-inset-left)); bottom: auto; top: calc(22% + 52px); }
+  body.land #big { top: 40%; }
+  body.land #menuBtn { left: max(12px, env(safe-area-inset-left)); bottom: auto; top: 22%; }
+  body.land #menu { left: max(12px, env(safe-area-inset-left)); bottom: auto; top: calc(22% + 52px); }
   #tiltLeft, #tiltRight { position: absolute; top: 36%; bottom: max(12px, env(safe-area-inset-bottom)); width: 19%;
     pointer-events: auto; display: grid; gap: 8px; }
   #tiltLeft { left: max(12px, env(safe-area-inset-left)); grid-template-rows: 30% 1fr; }
   #tiltRight { right: max(12px, env(safe-area-inset-right)); grid-template-rows: 1fr; }
   #tiltControls .pedal { background: #1d2027cc; }
   #tiltControls .hand { background: #2a2e37cc; }
+
+  /* wheel, landscape: full-screen view, the wheel under the left thumb, handbrake and pedals under the right */
+  body.wheelL #cockpit { position: absolute; inset: 0; background: none; pointer-events: none; }
+  body.wheelL #steerZone { pointer-events: auto; left: max(8px, env(safe-area-inset-left)); top: auto;
+    bottom: max(8px, env(safe-area-inset-bottom)); width: 36%; height: 62%; }
+  body.wheelL #wheel { opacity: .93; }
+  body.wheelL #pedalZone { pointer-events: auto; left: auto; right: max(10px, env(safe-area-inset-right)); top: 34%;
+    bottom: max(10px, env(safe-area-inset-bottom)); width: 30%; padding: 0; grid-template-rows: 28% 1fr; }
+  body.wheelL #cockpit .pedal { background: #1d2027cc; }
+  body.wheelL #cockpit .hand { background: #2a2e37cc; }
+  body.wheelL #cockpit .hand.on { background: #e8453c; }
+  body.wheelL #screen #tach { left: 50%; right: auto; transform: translateX(-50%); bottom: max(10px, env(safe-area-inset-bottom));
+    width: 210px; height: 100px; }
 </style>
 </head>
 <body>
@@ -262,6 +275,7 @@
     <h2>How do you want to steer?</h2>
     <div id="modes">
       <button data-mode="wheel"><b>Wheel</b><small>Hold upright. Turn the wheel with your thumb.</small></button>
+      <button data-mode="wheelL"><b>Wheel, sideways</b><small>Hold sideways. Wheel on the left, pedals on the right.</small></button>
       <button data-mode="tilt"><b>Tilt</b><small>Hold sideways. Tilt the phone to steer.</small></button>
     </div>
     <div class="gNav"><button class="ghost" data-back>Back</button><button class="main" id="gNext">Next</button></div>
@@ -369,7 +383,10 @@ let shownSteer = 0;        // what the on-screen wheel shows
 let fb = { a: 0, d: 0, v: 0, sl: 0 };
 let ws = null, myId = null, roomCode = null, myName = '', joined = false;
 let paint = '#ffc21a';
-let mode = localStorage.getItem('dm_mode') === 'tilt' ? 'tilt' : 'wheel';   // 'wheel' (portrait) or 'tilt' (landscape)
+const MODES = ['wheel', 'wheelL', 'tilt'];   // wheel upright, wheel sideways (landscape), tilt (landscape)
+let mode = MODES.includes(localStorage.getItem('dm_mode')) ? localStorage.getItem('dm_mode') : 'wheel';
+const landscape = () => mode === 'tilt' || mode === 'wheelL';
+const MODE_NAMES = { wheel: 'Wheel', wheelL: 'Wheel (sideways)', tilt: 'Tilt' };
 
 // ------------------------------------------------------------------ garage: controls -> car -> tuning -> go
 let carsData = null;
@@ -770,7 +787,7 @@ function drawTach(rpm, redline, kmh, gear) {
 // ------------------------------------------------------------------ join screen
 const params = new URLSearchParams(location.search);
 $('code').value = (params.get('r') || localStorage.getItem('dm_code') || '').toUpperCase();
-const soloMode = ['wheel', 'tilt'].includes(params.get('solo')) ? params.get('solo') : null;   // TV single player
+const soloMode = MODES.includes(params.get('solo')) ? params.get('solo') : null;   // TV single player
 $('name').value = localStorage.getItem('dm_name') || '';
 if ($('code').value.length === 4) $('name').focus();
 
@@ -812,7 +829,7 @@ function goFullscreen() {
 }
 
 function lockOrientation() {
-  try { screen.orientation.lock(mode === 'tilt' ? 'landscape' : 'portrait').catch(() => {}); } catch (e) {}
+  try { screen.orientation.lock(landscape() ? 'landscape' : 'portrait').catch(() => {}); } catch (e) {}
 }
 
 // ------------------------------------------------------------------ wheel / tilt mode
@@ -821,11 +838,13 @@ function setMode(m) {
   mode = m;
   localStorage.setItem('dm_mode', m);
   document.body.classList.toggle('tilt', m === 'tilt');
+  document.body.classList.toggle('wheelL', m === 'wheelL');
+  document.body.classList.toggle('land', landscape());
   if (document.fullscreenElement) lockOrientation();
   requestAnimationFrame(() => { resizeView(); layoutWheel(); });
 }
 function switchMode() {
-  const next = mode === 'tilt' ? 'wheel' : 'tilt';
+  const next = MODES[(MODES.indexOf(mode) + 1) % MODES.length];
   if (next === 'tilt') startTilt();
   setMode(next);
   if (next === 'tilt' && !cal) openCalib();
@@ -838,7 +857,7 @@ function openMenu() {
   $('mFull').textContent = isFull() ? 'Exit full screen' : 'Full screen';
   $('mFull').style.display = standalone ? 'none' : '';
   $('mSound').textContent = 'Sound: ' + (EngineSound.on ? 'on' : 'off');
-  $('mMode').textContent = mode === 'tilt' ? 'Switch to Wheel' : 'Switch to Tilt';
+  $('mMode').textContent = 'Switch to ' + MODE_NAMES[MODES[(MODES.indexOf(mode) + 1) % MODES.length]];
   menu.classList.remove('hidden');
 }
 const closeMenu = () => menu.classList.add('hidden');
@@ -867,7 +886,7 @@ function leaveGame() {
   if (ws) { try { ws.close(1000, 'left'); } catch (e) {} ws = null; }
   closeCalib();
   $('dash').classList.add('hidden'); $('join').classList.remove('hidden');
-  document.body.classList.remove('tilt');
+  document.body.classList.remove('tilt', 'wheelL', 'land');
   $('err').textContent = '';
   cars.clear(); arena = null; skids.length = 0; skidNow.clear(); puffs.length = 0;
   if (isFull()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} }
@@ -1437,11 +1456,11 @@ function resizeView() {
   view.width = view.clientWidth * devicePixelRatio; view.height = view.clientHeight * devicePixelRatio;
   if (mmArgs && minimap && (mmCanvas.clientWidth !== minimap.W)) buildMinimap(...mmArgs);   // the map changes size with the mode
 }
-// Tilt mode wants landscape. If the browser shows the page upright anyway (iPhones can't lock it),
+// Tilt and sideways-wheel modes want landscape. If the browser shows the page upright anyway (iPhones can't lock it),
 // turn the dashboard a quarter turn ourselves, towards whichever side the phone's top points.
 let dashRot = 0;
 function layoutRotation() {
-  const want = mode === 'tilt' && !$('dash').classList.contains('hidden') && innerHeight > innerWidth
+  const want = landscape() && !$('dash').classList.contains('hidden') && innerHeight > innerWidth
     ? (tiltSide < 0 ? 90 : -90) : 0;
   if (want === dashRot && (!want || $('dash').style.width === innerHeight + 'px')) return;
   dashRot = want;
@@ -1980,7 +1999,7 @@ function drawCar(o, isMe) {
 if (soloMode && params.get('r')) {
   setMode(soloMode);
   $('code').style.display = 'none';
-  $('join').querySelector('p').textContent = `Single player · ${soloMode === 'tilt' ? 'Tilt' : 'Wheel'} mode`;
+  $('join').querySelector('p').textContent = `Single player · ${MODE_NAMES[soloMode]} mode`;
   $('go').textContent = 'Start driving';
 }
 
