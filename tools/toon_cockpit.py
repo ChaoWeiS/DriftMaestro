@@ -47,6 +47,10 @@ FIT_UP = {'supra': 0.71}
 RIM = {'ae86': 0.07}
 RIM_AREA = {'ae86': 0.015}  # and its rim is a few big faces     # its rim stands further out from what the search sees (its spokes)     # its cushion is set low: the eye at the same height over the dash as the others
 HEAD_ROOM = 0.05         # at least this far under the roof lining
+# The eye's height as used in the game, which leans the driver 0.2 m forward (view3d.gd COCKPIT_LEAN),
+# where most roofs slope down: the lowest height that sees the road from 14 deg below level through
+# the windscreen, plus 3 cm, but at least 8 cm under the roof there (rays cast from the leant-in eye).
+EYE_Z = {'ae86': 1.10, 'nsx': 0.95, 'r34': 1.17, 'rx7': 1.05, 'supra': 1.07, 'evo6': 1.19, 'impreza': 1.16}
 
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
 
@@ -77,7 +81,7 @@ for car in args:
     roof = hit[0].z if hit[0] else 1.3
     hit = tree.ray_cast(Vector((ex, ey, roof - 0.05)), Vector((0, 0, -1)))
     seat = hit[0].z if hit[0] else 0.45
-    ez = min(roof - HEAD_ROOM, seat + UP.get(car, EYE_UP))
+    ez = EYE_Z.get(car, min(roof - HEAD_ROOM, seat + UP.get(car, EYE_UP)))
     # where the steering wheel search looks from: a lower, seated eye (from up high the pillars and
     # dash crowd in front of the wheel)
     fz = min(roof - 0.10, seat + FIT_UP.get(car, 0.62))

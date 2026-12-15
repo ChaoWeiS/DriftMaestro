@@ -235,12 +235,13 @@ func _follow_spectator(dt: float) -> void:
 ##   far behind  further back and higher, locked like the first
 ##   cockpit     the driver's seat, just for fun
 ##   high above  looking down on the car
+const COCKPIT_LEAN := 0.2             ## metres the driver leans in from the seat: nearer the windscreen, more road
 const CHASE_VIEWS := [
 	# name, back, up, look ahead (m), follow sharpness, swing towards the slide, field of view
 	["behind", 7.4, 2.3, 7.0, 14.0, false, 52.0],
 	["drift view", 7.4, 2.4, 7.0, 4.0, true, 52.0],
 	["far behind", 11.5, 4.0, 10.0, 12.0, false, 48.0],
-	["cockpit", 0.0, 0.0, 0.0, 0.0, false, 85.0],
+	["cockpit", 0.0, 0.0, 0.0, 0.0, false, 108.0],     # across the screen (the others: top to bottom)
 	["high above", 22.0, 30.0, 4.0, 6.0, false, 40.0],
 ]
 
@@ -264,15 +265,19 @@ func _follow_chase(dt: float) -> void:
 	sun.directional_shadow_max_distance = 45.0 if light else 120.0
 	if String(v[0]) == "cockpit":
 		# the driver's head, in the seat behind the steering wheel (each model's own: model.json)
-		var local_eye: Vector3 = _cars[car].cockpit
+		var local_eye: Vector3 = _cars[car].cockpit + Vector3(0, 0, COCKPIT_LEAN)
 		_cockpit.show_for(root, _cars[car].mirrors)
 		var eye := root.global_transform * local_eye
 		camera.global_transform = Transform3D(root.global_transform.basis * Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, deg_to_rad(-5.0)), eye)
 		camera.near = 0.03
+		# the angle is across the screen: both door mirrors in view on any screen, and a wide phone
+		# doesn't spend its height on the roof lining and the dash
+		camera.keep_aspect = Camera3D.KEEP_WIDTH
 		_chase_dir = car.forward()
 		return
 	_cockpit.hide_all()
 	camera.near = 0.1
+	camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	var dir := car.forward()
 	if bool(v[5]) and car.velocity.length() > 4.0:
 		dir = (dir + car.velocity.normalized()).normalized()
