@@ -443,6 +443,32 @@ func distance_from_centre(pos: Vector2, i: int) -> float:
 	return sqrt(_seg_dist2(pos, i))
 
 
+## Road height at pos, segment i..i+1 (from nearest()): eased between the two samples, so a car
+## or camera moving along the road rises and falls smoothly instead of in sample-sized steps.
+func alt_at(pos: Vector2, i: int) -> float:
+	if alt.is_empty():
+		return 0.0
+	return _lerp_samples(alt, pos, i)
+
+
+## Rise per metre forward at pos (segment i..i+1), eased the same way.
+func grade_at(pos: Vector2, i: int) -> float:
+	if grade.is_empty():
+		return 0.0
+	return _lerp_samples(grade, pos, i)
+
+
+func _lerp_samples(v: PackedFloat32Array, pos: Vector2, i: int) -> float:
+	var m := pts.size()
+	if open:
+		i = mini(i, m - 2)
+	var j := (i + 1) % m
+	var ab := pts[j] - pts[i]
+	var l2 := ab.length_squared()
+	var f := clampf((pos - pts[i]).dot(ab) / l2, 0.0, 1.0) if l2 > 0.0 else 0.0
+	return lerpf(v[i], v[j], f)
+
+
 ## Closest point on the centreline segment i..i+1.
 func closest_on_centre(pos: Vector2, i: int) -> Vector2:
 	if open:

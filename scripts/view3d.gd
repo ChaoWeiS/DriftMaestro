@@ -243,6 +243,12 @@ const CHASE_VIEWS := [
 ]
 
 
+var _chase_y := 0.0
+var _chase_slope := 0.0
+var _chase_cut := true                  # snap (no easing) on the next frame: a new car or view
+var _chase_key := ""
+
+
 func view_name() -> String:
 	return String(CHASE_VIEWS[cam_mode][0]) if cam_mode < CHASE_VIEWS.size() else "TV view"
 
@@ -270,14 +276,36 @@ func _follow_chase(dt: float) -> void:
 	var a := lerp_angle(_chase_dir.angle(), dir.angle(), 1.0 - exp(-float(v[4]) * dt))
 	_chase_dir = Vector2.from_angle(a)
 	var back := Vector3(_chase_dir.x, 0, _chase_dir.y)
-	var at := root.position + Vector3(0, 0.9, 0)
-	camera.position = at - back * float(v[1]) + Vector3(0, float(v[2]), 0)
-	camera.look_at(at + back * float(v[3]), Vector3.UP)
+	var ck := "%d|%d" % [car.get_instance_id(), cam_mode]
+	if ck != _chase_key:
+		_chase_key = ck
+		_chase_cut = true
+	# Height: from the road under the car (not the car body, which bounces), and the camera sits
+	# on the road's slope behind it: uphill it drops back down the hill, over a crest it rises with
+	# it. Eased, so the small steps between the road's samples never reach the picture.
+	var p2 := Vector2(root.position.x, root.position.z)
+	var hint: int = _cars[car].get("hint", -1)
+	var i := track.nearest(p2, hint, 60) if hint >= 0 else track.nearest(p2)
+	var road_y := track.alt_at(p2, i) + LIFT
+	var nrm := track.normals[i]
+	var along := Vector2(back.x, back.z).dot(Vector2(-nrm.y, nrm.x))      # +1: looking up the road
+	var slope := clampf(track.grade_at(p2, i) * along, -0.35, 0.35)
+	var k := 1.0 - exp(-6.0 * dt)
+	if _chase_cut:
+		k = 1.0
+	_chase_y = lerpf(_chase_y, road_y, k)
+	_chase_slope = lerpf(_chase_slope, slope, k)
+	_chase_cut = false
+	var at := Vector3(root.position.x, _chase_y + 0.9, root.position.z)
+	var eye := at - back * float(v[1]) + Vector3(0, float(v[2]) - float(v[1]) * _chase_slope, 0)
+	eye.y = maxf(eye.y, _ground_y(Vector2(eye.x, eye.z)) + 0.6)            # never inside a hill
+	camera.position = eye
+	camera.look_at(at + back * float(v[3]) + Vector3(0, float(v[3]) * _chase_slope, 0), Vector3.UP)
 
 
 ## Height of whatever is under a point near sample i: road surface, verge slope or ground.
 func _surface_y(p: Vector2, i: int) -> float:
-	var road := (track.alt[i] if not track.alt.is_empty() else 0.0) + LIFT
+	var road := track.alt_at(p, i) + LIFT
 	var hw := track.width * 0.5
 	var lat := track.distance_from_centre(p, i)
 	if lat <= hw:
@@ -329,7 +357,7 @@ func _height_at(p: Vector2, hint: int) -> float:
 	if track == null or track.alt.is_empty():
 		return 0.0
 	var i := track.nearest(p, hint, 60) if hint >= 0 else track.nearest(p)
-	return track.alt[i]
+	return track.alt_at(p, i)
 
 
 # ------------------------------------------------------------------ cars
@@ -504,7 +532,7 @@ func _place_car(car: DriftCar, e: Dictionary) -> void:
 	var i := track.nearest(p2, hint, 60) if hint >= 0 else track.nearest(p2)
 	e.hint = i
 	var root := e.root as Node3D
-	var ya := track.alt[i] if not track.alt.is_empty() else 0.0
+	var ya := track.alt_at(p2, i)
 	# wheels on whatever is under them: the road, the verge, the grass (eased, so a step is a bump)
 	var off := _surface_y(p2, i) - ya
 	var prev: float = e.get("yoff", off)
@@ -514,7 +542,7 @@ func _place_car(car: DriftCar, e: Dictionary) -> void:
 	var nrm := track.normals[i]
 	var travel := Vector2(-nrm.y, nrm.x)
 	var along := car.forward().dot(travel)
-	var climb := atan(track.grade[i] * along) if not track.grade.is_empty() else 0.0
+	var climb := atan(track.grade_at(p2, i) * along)
 	root.position = Vector3(p2.x, y, p2.y)
 	# model nose is +Z; 2D heading theta points along (cos, sin) -> (X, Z)
 	root.basis = Basis(Vector3.UP, PI * 0.5 - car.rotation) * Basis(Vector3.RIGHT, -climb)
