@@ -21,7 +21,7 @@ var _server_ws := "wss://driftmaestro-relay.onrender.com/ws"
 var _room := ""
 var _name := "Driver"
 var _car_type := "street"
-var _body := "gt"
+var _body := "ae86"
 var _colour := Color(1.0, 0.75, 0.1)
 var _colour_btns: Array[Button] = []
 var _my_id := ""
@@ -122,7 +122,7 @@ func _build_ui() -> void:
 	cf.load(SETTINGS)
 	_name = String(cf.get_value("driver", "name", "Driver"))
 	_car_type = String(cf.get_value("driver", "car", "street"))
-	_body = String(cf.get_value("driver", "body", "gt"))
+	_body = String(cf.get_value("driver", "body", "ae86"))
 	_colour = Color.html(String(cf.get_value("driver", "color", "#ffbf1a")))
 
 	_form = CenterContainer.new()           # the join panel, centred on the screen

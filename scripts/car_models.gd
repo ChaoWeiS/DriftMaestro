@@ -11,7 +11,7 @@ extends Node
 signal models_ready
 
 const PACK := "cars.pck"
-const BODIES := ["gt", "ae86", "civic", "nsx", "r34", "gtr", "rx7", "supra", "evo6", "impreza"]
+const BODIES := ["ae86", "nsx", "r34", "rx7", "supra", "evo6", "impreza"]
 const MODELS_DIR := "res://assets/models/cars/"
 const MARKER := "res://assets/models/cars/pack.txt"
 
@@ -85,7 +85,7 @@ static func scene(body: String) -> PackedScene:
 		return null
 	var p := path_for(body)
 	if p == "":
-		p = path_for("gt")
+		p = path_for("ae86")
 		if p == "":
 			return null
 	if _scenes.has(p):

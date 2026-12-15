@@ -35,7 +35,7 @@ var _ctl := ""                 # "" keyboard/gamepad, "wheel", "tilt"
 var _controls_row: HBoxContainer
 var _car_row: HBoxContainer          # single player with keyboard / gamepad: pick the car (pictures)
 var solo_type := "street"            # read by game.gd when the race starts
-var solo_body := "gt"
+var solo_body := "ae86"
 var solo_color := Color(1.0, 0.75, 0.1)
 var _color_buttons: Array[Button] = []
 var _type_buttons := {}
@@ -305,7 +305,7 @@ func _build_car_row() -> void:
 	var cf := ConfigFile.new()
 	cf.load(SOLO_CAR)
 	solo_type = String(cf.get_value("car", "type", "street"))
-	solo_body = String(cf.get_value("car", "body", "gt"))
+	solo_body = String(cf.get_value("car", "body", "ae86"))
 	solo_color = Color.html(String(cf.get_value("car", "color", "#ffbf1a")))
 	var data := DriftCar.cars_data()
 	_car_row = HBoxContainer.new()

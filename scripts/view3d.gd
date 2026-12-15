@@ -414,7 +414,7 @@ static func _paint_shader(two_sided: bool) -> Shader:
 
 
 func _make_car(car: DriftCar) -> Dictionary:
-	var body := car.body_id if model_path(car.body_id) != "" else "gt"
+	var body := car.body_id if model_path(car.body_id) != "" else "ae86"
 	var root := Node3D.new()
 	add_child(root)
 	var scene := CarModels.scene(body)
@@ -429,7 +429,7 @@ func _make_car(car: DriftCar) -> Dictionary:
 	var parts: Array[Node3D] = []          # what leans with the body
 	# older models (the GT) share one texture between body and wheels; the converted ones have
 	# a texture per part, and only the body's is painted
-	var single_texture := bool(info.get("single_texture", body == "gt"))
+	var single_texture := bool(info.get("single_texture", false))
 	# a few models have faces pointing inwards (seen from outside they'd be missing): both sides
 	var two_sided := bool(info.get("double_sided", false))
 	var mats: Array[ShaderMaterial] = []
