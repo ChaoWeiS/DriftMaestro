@@ -38,6 +38,7 @@ var _info: Label
 var _center: Label
 var _tach: Tachometer
 var _engine: EngineAudio
+var _touch: TouchDrive            # a phone or tablet: on-screen wheel / tilt and pedals
 var _code_in: LineEdit
 var _name_in: LineEdit
 var _type_cards := {}
@@ -196,6 +197,19 @@ func _build_ui() -> void:
 	var mm := MiniMap.new()
 	mm.game = self
 	_hud.add_child(mm)
+	if TouchDrive.wanted():
+		_touch = TouchDrive.new()
+		_touch.visible = false
+		_touch.camera.connect(_cycle_camera)
+		_touch.start.connect(_start_race)
+		_touch.leave.connect(_leave)
+		_hud.add_child(_touch)
+		_view.light = true
+		get_viewport().scaling_3d_scale = 0.7          # draw the 3D at 70% and stretch it: phones are slower
+		sub.text = "Join a race running on a TV: enter the room code shown on the TV.\nSteer with the on-screen wheel, or tilt the phone (hold it sideways)."
+		title.text = "Drive from this phone"
+		get_tree().root.content_scale_factor = 1.3     # bigger text and buttons on a small screen
+		return
 	var help := Label.new()
 	help.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	help.position = Vector2(24, -50)
@@ -536,6 +550,15 @@ func _send_input(dt: float) -> void:
 	var brake := maxf(_st.brake, Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT))
 	var hand := Input.is_physical_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_A) \
 			or Input.is_joy_button_pressed(0, JOY_BUTTON_B)
+	if _touch and _touch.visible:
+		if me:
+			_touch.car_steer = rad_to_deg(me.steer_angle) / me.max_steer_deg
+		if _touch.touching and dir == 0.0 and absf(pad_x) <= 0.15:
+			_st.steer = _touch.steer
+			touching = true
+		gas = maxf(gas, _touch.gas)
+		brake = maxf(brake, _touch.brake)
+		hand = hand or _touch.hand
 	if me:
 		me.throttle = gas          # for the engine sound
 		me.handbrake = hand
@@ -589,6 +612,10 @@ func _leave() -> void:
 
 func _update_hud(dt: float) -> void:
 	var me: DriftCar = players[_my_id].car if players.has(_my_id) else null
+	if _touch:
+		_touch.visible = _my_id != "" and not _form.visible
+		var stt := int(_fb.get("st", 0))
+		_touch.show_start = (stt == 0 or stt == 3) and int(_fb.get("host", 0)) == 1
 	_tach.visible = me != null and not _fb.is_empty()
 	if me == null or _fb.is_empty():
 		_info.text = ""
@@ -608,7 +635,7 @@ func _update_hud(dt: float) -> void:
 	match st:
 		0:
 			_info.text = "On the grid   (%d driver%s)    %s" % [n, "" if n == 1 else "s",
-				"Enter / Start: start the race" if int(_fb.get("host", 0)) == 1 else "waiting for the first driver to start"]
+				"%s: start the race" % ("Start race" if _touch else "Enter / Start") if int(_fb.get("host", 0)) == 1 else "waiting for the first driver to start"]
 			_center.text = ""
 		1:
 			_info.text = ""
@@ -623,4 +650,4 @@ func _update_hud(dt: float) -> void:
 			var fin := int(_fb.get("fin", 0))
 			_info.text = ""
 			_center.text = ("Finished P%d" % fin) if fin > 0 else "Race over"
-			_info.text = "Enter / Start: race again" if int(_fb.get("host", 0)) == 1 else ""
+			_info.text = ("%s: race again" % ("Start race" if _touch else "Enter / Start")) if int(_fb.get("host", 0)) == 1 else ""

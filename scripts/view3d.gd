@@ -24,6 +24,7 @@ var sun: DirectionalLight3D
 var _world: Node3D                  # road, ground and walls of the current track
 var _walls_built := -1.0
 var chase: DriftCar = null          ## PC driver: follow this car from behind instead of the 2D framing
+var light := false                  ## a phone driving (pc_client.gd): shorter shadows and view, for speed
 var cam_mode := 0                   ## with chase: see CHASE_VIEWS
 var _chase_dir := Vector2.RIGHT
 var _cockpit: Cockpit
@@ -258,8 +259,8 @@ func _follow_chase(dt: float) -> void:
 	var root := _cars[car].root as Node3D
 	var v: Array = CHASE_VIEWS[cam_mode % CHASE_VIEWS.size()]
 	camera.fov = float(v[6])
-	camera.far = 3000.0
-	sun.directional_shadow_max_distance = 120.0
+	camera.far = 900.0 if light else 3000.0
+	sun.directional_shadow_max_distance = 45.0 if light else 120.0
 	if String(v[0]) == "cockpit":
 		# the driver's head, in the seat behind the steering wheel (each model's own: model.json)
 		var local_eye: Vector3 = _cars[car].cockpit
