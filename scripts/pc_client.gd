@@ -39,6 +39,12 @@ var _center: Label
 var _tach: Tachometer
 var _engine: EngineAudio
 var _touch: TouchDrive            # a phone or tablet: on-screen wheel / tilt and pedals
+var _touch_on := false
+var _control_btns := {}
+var _go_row: Control
+var _sub: Label
+var _title: Label
+var _help: Label
 var _code_in: LineEdit
 var _name_in: LineEdit
 var _type_cards := {}
@@ -126,8 +132,15 @@ func _build_ui() -> void:
 	_body = String(cf.get_value("driver", "body", "ae86"))
 	_colour = Color.html(String(cf.get_value("driver", "color", "#ffbf1a")))
 
-	_form = CenterContainer.new()           # the join panel, centred on the screen
-	_form.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# the join panel, centred on the screen; it scrolls (drag it) when the screen is too short for it
+	var scroll := ScrollContainer.new()
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_form = scroll
+	var centre := CenterContainer.new()
+	centre.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	centre.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(centre)
 	var panel := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.09, 0.1, 0.12, 0.94)
@@ -135,7 +148,7 @@ func _build_ui() -> void:
 	sb.set_content_margin_all(26)
 	panel.add_theme_stylebox_override("panel", sb)
 	panel.custom_minimum_size = Vector2(800, 0)
-	_form.add_child(panel)
+	centre.add_child(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	panel.add_child(box)
@@ -153,11 +166,14 @@ func _build_ui() -> void:
 	_name_in = _field(box, "Your name", _name)
 	_name_in.max_length = 14
 	_type_picker(box)
+	if OS.has_feature("web") or TouchDrive.wanted():
+		_controls_picker(box)
 	_body_picker(box)
 	_colour_picker(box)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	box.add_child(row)
+	_go_row = row
 	var go := Button.new()
 	go.text = "  JOIN RACE  "
 	go.add_theme_font_size_override("font_size", 30)
@@ -197,26 +213,46 @@ func _build_ui() -> void:
 	var mm := MiniMap.new()
 	mm.game = self
 	_hud.add_child(mm)
-	if TouchDrive.wanted():
+	# touch controls: made on any web page (and phones), shown once the screen looks like a phone's or
+	# is touched at all (some phone browsers don't say they're touch screens)
+	if OS.has_feature("web") or TouchDrive.wanted():
 		_touch = TouchDrive.new()
 		_touch.visible = false
 		_touch.camera.connect(_cycle_camera)
 		_touch.start.connect(_start_race)
 		_touch.leave.connect(_leave)
 		_hud.add_child(_touch)
-		_view.light = true
-		get_viewport().scaling_3d_scale = 0.7          # draw the 3D at 70% and stretch it: phones are slower
-		sub.text = "Join a race running on a TV: enter the room code shown on the TV.\nSteer with the on-screen wheel, or tilt the phone (hold it sideways)."
-		title.text = "Drive from this phone"
-		get_tree().root.content_scale_factor = 1.3     # bigger text and buttons on a small screen
-		return
+		_sub = sub
+		_title = title
+		if TouchDrive.wanted():
+			_touch_mode()
+			return
 	var help := Label.new()
+	_help = help
 	help.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	help.position = Vector2(24, -50)
 	help.offset_top = -50
 	help.text = "Camera: C / Y     Start race: Enter / Start     Leave: Esc / Back"
 	help.modulate = Color(1, 1, 1, 0.6)
 	_hud.add_child(help)
+
+
+## Switch the screen over to a phone's: touch controls on, lighter 3D, bigger text.
+func _touch_mode() -> void:
+	if _touch_on:
+		return
+	_touch_on = true
+	_view.light = true
+	get_viewport().scaling_3d_scale = 0.7          # draw the 3D at 70% and stretch it: phones are slower
+	_sub.text = "Join a race running on a TV: enter the room code shown on the TV.\nSteer with the on-screen wheel, or tilt the phone (hold it sideways)."
+	_title.text = "Drive from this phone"
+	get_tree().root.content_scale_factor = 1.5     # bigger text and buttons on a small screen (the form scrolls)
+	if _help:
+		_help.visible = false
+	_sync_controls_picker()
+	if _go_row and _name_in:
+		# JOIN RACE up under your name: a phone screen shows only the top of the panel
+		_go_row.get_parent().move_child(_go_row, _name_in.get_index() + 1)
 
 
 func _field(box: Control, label: String, value: String) -> LineEdit:
@@ -268,6 +304,50 @@ func _type_picker(box: Control) -> void:
 		btn.pressed.connect(func(): _car_type = id)
 		row.add_child(btn)
 		_type_cards[id] = btn
+
+
+## How you drive: keys / a gamepad, or on a touch screen the on-screen wheel or tilting the phone
+## (switchable while driving too, with the button on the screen).
+func _controls_picker(box: Control) -> void:
+	var l := Label.new()
+	l.text = "Controls"
+	box.add_child(l)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	box.add_child(row)
+	var group := ButtonGroup.new()
+	for c in [["keys", "Keyboard / gamepad"], ["wheel", "Touch wheel"], ["tilt", "Tilt"]]:
+		var id: String = c[0]
+		var btn := Button.new()
+		btn.toggle_mode = true
+		btn.button_group = group
+		btn.text = c[1]
+		btn.custom_minimum_size = Vector2(150, 48)
+		btn.add_theme_font_size_override("font_size", 22)
+		_card_style(btn)
+		btn.pressed.connect(func(): _set_controls(id))
+		row.add_child(btn)
+		_control_btns[id] = btn
+	(_control_btns["keys"] as Button).button_pressed = true
+
+
+func _set_controls(id: String) -> void:
+	if not _touch:
+		return
+	if id == "keys":
+		_touch_on = false
+		if _help:
+			_help.visible = true
+		return
+	_touch_mode()
+	_touch.set_mode(id)
+
+
+func _sync_controls_picker() -> void:
+	if _control_btns.is_empty():
+		return
+	var id := "keys" if not _touch_on else _touch.mode
+	(_control_btns[id] as Button).button_pressed = true
 
 
 ## The paint: the TV's ten colours as round swatches (it keeps yours unless someone has it already).
@@ -578,6 +658,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 ## Gamepad buttons: Start = join / start the race, Y = camera, Back (View / Share) = leave.
 func _input(event: InputEvent) -> void:
+	if _touch and not _touch_on and event is InputEventScreenTouch:
+		_touch_mode()
 	var b := event as InputEventJoypadButton
 	if b == null or not b.pressed:
 		return
@@ -613,7 +695,9 @@ func _leave() -> void:
 func _update_hud(dt: float) -> void:
 	var me: DriftCar = players[_my_id].car if players.has(_my_id) else null
 	if _touch:
-		_touch.visible = _my_id != "" and not _form.visible
+		_touch.visible = _touch_on and _my_id != "" and not _form.visible
+		if _form.visible:
+			_sync_controls_picker()
 		var stt := int(_fb.get("st", 0))
 		_touch.show_start = (stt == 0 or stt == 3) and int(_fb.get("host", 0)) == 1
 	_tach.visible = me != null and not _fb.is_empty()
@@ -635,7 +719,7 @@ func _update_hud(dt: float) -> void:
 	match st:
 		0:
 			_info.text = "On the grid   (%d driver%s)    %s" % [n, "" if n == 1 else "s",
-				"%s: start the race" % ("Start race" if _touch else "Enter / Start") if int(_fb.get("host", 0)) == 1 else "waiting for the first driver to start"]
+				"%s: start the race" % ("Start race" if _touch_on else "Enter / Start") if int(_fb.get("host", 0)) == 1 else "waiting for the first driver to start"]
 			_center.text = ""
 		1:
 			_info.text = ""
@@ -650,4 +734,4 @@ func _update_hud(dt: float) -> void:
 			var fin := int(_fb.get("fin", 0))
 			_info.text = ""
 			_center.text = ("Finished P%d" % fin) if fin > 0 else "Race over"
-			_info.text = ("%s: race again" % ("Start race" if _touch else "Enter / Start")) if int(_fb.get("host", 0)) == 1 else ""
+			_info.text = ("%s: race again" % ("Start race" if _touch_on else "Enter / Start")) if int(_fb.get("host", 0)) == 1 else ""

@@ -43,7 +43,7 @@ static func wanted() -> bool:
 	if OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile"):
 		return true
 	if OS.has_feature("web"):
-		var t = JavaScriptBridge.eval("('ontouchstart' in window) && matchMedia('(pointer: coarse)').matches")
+		var t = JavaScriptBridge.eval("navigator.maxTouchPoints > 0 || ('ontouchstart' in window) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)")
 		return t == true
 	return OS.has_environment("DM_TOUCH")
 
