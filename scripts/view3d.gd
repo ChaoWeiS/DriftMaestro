@@ -465,6 +465,7 @@ func _make_car(car: DriftCar) -> Dictionary:
 	var mats: Array[ShaderMaterial] = []
 	var extra_paint: Array[BaseMaterial3D] = []
 	var mirror_nodes := {}
+	var steer_part := -1                   # the steering wheel's place in parts (tools/toon_cockpit.py)
 	for n in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -509,6 +510,8 @@ func _make_car(car: DriftCar) -> Dictionary:
 			wheels[key].brake = mi
 			wheels[key].brake_base = mi.transform
 		else:
+			if mi.name == "SteeringWheel":
+				steer_part = parts.size()
 			parts.append(mi)
 	var label := Label3D.new()
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -528,7 +531,8 @@ func _make_car(car: DriftCar) -> Dictionary:
 	var e := {"smoke": smoke, "root": root, "model": model, "parts": parts, "part_base": parts.map(func(p): return p.transform),
 		"wheels": wheels, "spin": 0.0, "hint": -1, "body_id": car.body_id, "label": label, "mats": mats,
 		"stand_in": scene == null, "flat_paint": (model.get_meta("paint") if model.has_meta("paint") else null), "extra_paint": extra_paint,
-		"cockpit": _vec(info.get("cockpit"), Vector3(0.36, 1.3, -0.6)), "mirrors": _mirror_spots(info.get("mirrors", {}), mirror_nodes)}
+		"cockpit": _vec(info.get("cockpit"), Vector3(0.36, 1.3, -0.6)),
+		"steer_part": steer_part, "steer_axis": _vec((info.get("steering", {}) as Dictionary).get("axis"), Vector3(0, 0.4, -0.9)).normalized(), "mirrors": _mirror_spots(info.get("mirrors", {}), mirror_nodes)}
 	return e
 
 
@@ -578,6 +582,11 @@ func _place_car(car: DriftCar, e: Dictionary) -> void:
 	var parts: Array = e.parts
 	for k in parts.size():
 		var base: Transform3D = e.part_base[k]
+		if k == int(e.steer_part):
+			# the steering wheel turns with the front wheels: full lock = 3/4 of a turn (as the
+			# phone's wheel), anticlockwise for left
+			var turn := car.steer_angle / deg_to_rad(car.max_steer_deg) * deg_to_rad(270.0)
+			base = Transform3D(Basis(e.steer_axis as Vector3, turn) * base.basis, base.origin)
 		(parts[k] as Node3D).transform = Transform3D(lean, pivot - lean * pivot) * base
 	# wheels: front ones steer, all roll
 	var dt := get_process_delta_time()

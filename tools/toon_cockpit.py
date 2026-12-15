@@ -10,12 +10,19 @@ its glass (u: the driver's left to right as seen in the mirror, v: top to bottom
 centre, the way its glass faces, its width and height) to model.json. scripts/cockpit.gd shows
 the view behind in that glass.
 
+The steering wheel is cut out as its own part too (SteeringWheel, its pivot at the wheel's centre;
+"steering": {"axis": the column's direction towards the driver} in model.json), so the game can
+turn it with the car's steering: found by looking from the eye towards the wheel (rays), taking
+the nearest things there and fitting a disc to them (its centre, face and size), then taking the
+small faces on that disc.
+
 The steering wheel's place in each model was read off top-down renders of its cabin (the AE86,
 R34, RX-7, Evo VI and 22B are right-hand drive, the NSX and Supra left-hand drive); the eye sits
 behind it, at seat height plus a seated driver's eye height, under the roof lining (both found by
 casting rays into the model).
 """
-import bpy, bmesh, os, sys, json
+import bpy, bmesh, os, sys, json, math
+import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
@@ -30,6 +37,9 @@ WHEEL = {
 GLASS = {'ae86': 'Mirrors', 'evo6': 'Mirrors', 'impreza': 'Mirrors', 'r34': 'Chrome', 'supra': 'Chrome',
          'nsx': 'Black', 'rx7': 'paint'}
 EYE_BACK = 0.50          # eyes this far behind the wheel's centre
+# where the steering wheel is along the car, to aim the search (the Supra's sits further back than
+# its seat's place in the top view suggested: found without)
+WHEEL_Y = {'ae86': -0.41, 'nsx': -0.49, 'r34': -0.225, 'rx7': -0.175, 'supra': None, 'evo6': -0.36, 'impreza': -0.30}
 BACK = {'supra': 0.66, 'rx7': 0.56}   # its wheel sits further forward of the seat
 EYE_UP = 0.62            # above the seat cushion (a seated driver)
 UP = {'supra': 0.71}     # its cushion is set low: the eye at the same height over the dash as the others
@@ -54,6 +64,7 @@ for car in args:
         print(car, 'already done'); continue
     bm = bmesh.new(); bm.from_mesh(body.data); bm.transform(body.matrix_world); bm.normal_update()
     tree = BVHTree.FromBMesh(bm)
+    bm.faces.ensure_lookup_table()
     mats = [m.name if m else '' for m in body.data.materials]
 
     # --- the eye
@@ -66,6 +77,42 @@ for car in args:
     ez = min(roof - HEAD_ROOM, seat + UP.get(car, EYE_UP))
     eye = (ex, ey, ez)
     print(car, 'roof %.2f seat %.2f eye' % (roof, seat), [round(x, 3) for x in eye])
+
+    # --- the steering wheel: rays from the eye over the area in front and below, the nearest hits
+    #     around the wheel's place, a disc fitted to them (refitted to the points close to it)
+    hits = []
+    for yaw in np.arange(-40, 40.1, 0.7):
+        for pit in np.arange(-70, 0, 0.7):
+            yr, pr = math.radians(yaw), math.radians(pit)
+            dv = Vector((math.sin(yr) * math.cos(pr), -math.cos(yr) * math.cos(pr), math.sin(pr)))
+            loc, nrm, idx, dist = tree.ray_cast(Vector(eye), dv, 1.2)
+            if loc is None or mats[bm.faces[idx].material_index] in ('glass_tint', 'paint'):
+                continue
+            hits.append((loc.x, loc.y, loc.z, dist))
+    H = np.array(hits)
+    ok = (np.abs(H[:, 0] - ex) < 0.25) & (H[:, 2] < ez - 0.05) & (H[:, 2] > ez - 0.75) & (H[:, 1] < ey - 0.15)
+    if WHEEL_Y.get(car) is not None:
+        ok &= np.abs(H[:, 1] - WHEEL_Y[car]) < 0.16
+    S_ = H[ok]
+    S_ = S_[S_[:, 3] < np.percentile(S_[:, 3], 2) + 0.12][:, :3]
+    wc = S_.mean(0); wn = np.array([0, 0.85, 0.5]); wn /= np.linalg.norm(wn)
+    for _ in range(6):
+        v = S_ - wc; a = v @ wn; rad = np.linalg.norm(v - np.outer(a, wn), axis=1)
+        Q = S_[(rad < 0.24) & (np.abs(a) < 0.05)]
+        wc = Q.mean(0)
+        wn = np.linalg.svd(Q - wc)[2][2]
+        if wn[1] < 0:
+            wn = -wn                      # towards the driver
+    v = S_ - wc; a = v @ wn; rad = np.linalg.norm(v - np.outer(a, wn), axis=1)
+    wr = float(min(np.percentile(rad[(rad < 0.24) & (np.abs(a) < 0.05)], 97), 0.23))
+    wheel_faces = set()
+    for f in bm.faces:
+        if mats[f.material_index] in ('glass_tint', 'paint') or f.calc_area() > 0.004:
+            continue
+        v = np.array(f.calc_center_median()) - wc; a = v @ wn; rad = np.linalg.norm(v - a * wn)
+        if rad < wr + 0.03 and -0.05 < a < 0.04 and (a > -0.025 or rad < 0.4 * wr):
+            wheel_faces.add(f.index)
+    print(car, 'steering wheel', np.round(wc, 3), 'axis', np.round(wn, 3), 'r %.3f' % wr, len(wheel_faces), 'faces')
 
     # --- the mirror glass: rear-facing faces of the given material out on the mirror heads
     #     (and inside, above the windscreen, for the one in the cabin)
@@ -87,6 +134,36 @@ for car in args:
                 continue
             back = max(f.calc_center_median().y for f in fs)
             groups[k] = [f for f in fs if f.normal.y > 0.85 and f.calc_center_median().y < back - 0.004]
+    # most models don't make the inside mirror's glass a material of its own: find its face (the
+    # flat side towards the driver of the dark block under the roof, middle of the windscreen) and
+    # lay a glass quad just in front of it
+    quad_c = None
+    if not groups['C']:
+        cand = []
+        for f in bm.faces:
+            c = f.calc_center_median(); n = f.normal
+            if mats[f.material_index] in ('Black', 'Chrome', 'Interior') and n.y > 0.6 \
+                    and abs(c.x) < 0.25 and -1.0 < c.y < 0.1 and c.z > 0.85 and c.z > roof - 0.35:
+                cand.append(f)
+        # its face: the biggest group of faces of one material in one plane (2 cm slices across
+        # the car) that is the size of a mirror
+        slices = {}
+        for f in cand:
+            slices.setdefault((f.material_index, round(f.calc_center_median().y * 50)), []).append(f)
+        for fs in sorted(slices.values(), key=lambda fs: -sum(f.calc_area() for f in fs)):
+            if sum(f.calc_area() for f in fs) < 0.0025:
+                break
+            pts = [v.co for f in fs for v in f.verts]
+            lo = Vector([min(p[i] for p in pts) for i in range(3)]); hi = Vector([max(p[i] for p in pts) for i in range(3)])
+            if 0.08 < hi.x - lo.x < 0.45 and 0.02 < hi.z - lo.z < 0.15:
+                # widen it to the whole mirror: the faces round it in the same plane and height
+                same = [f for f in cand if abs(f.calc_center_median().y - (lo.y + hi.y) / 2) < 0.03
+                        and lo.z - 0.01 < f.calc_center_median().z < hi.z + 0.01]
+                xs_ = [v.co.x for f in same for v in f.verts]
+                if xs_ and max(xs_) - min(xs_) < 0.32:
+                    lo.x, hi.x = min(lo.x, min(xs_)), max(hi.x, max(xs_))
+                quad_c = (lo, hi)
+                break
     info = {}
     split = []
     for k, fs in groups.items():
@@ -98,6 +175,22 @@ for car in args:
         info[k] = {'centre': gd((lo + hi) / 2), 'normal': gd(nrm), 'size': [round(hi.x - lo.x, 3), round(hi.z - lo.z, 3)]}
         split.append((k, {f.index for f in fs}, lo, hi))
         print(car, 'mirror', k, len(fs), 'faces', info[k])
+
+    if quad_c:
+        lo, hi = quad_c
+        y = hi.y + 0.004
+        me = bpy.data.meshes.new('Mirror_C')
+        me.from_pydata([(hi.x, y, lo.z), (lo.x, y, lo.z), (lo.x, y, hi.z), (hi.x, y, hi.z)], [], [(0, 1, 2, 3)])
+        uvl = me.uv_layers.new()
+        for li, uv in enumerate([(0, 0), (1, 0), (1, 1), (0, 1)]):
+            uvl.data[li].uv = uv
+        me.update()
+        info['C'] = {'centre': gd((lo + hi) / 2 + Vector((0, 0.004, 0))), 'normal': [0.0, 0.0, -1.0],
+                     'size': [round(hi.x - lo.x, 3), round(hi.z - lo.z, 3)]}
+        print(car, 'mirror C (quad)', info['C'])
+        mq = bpy.data.materials.new('mirror_glass'); mq.use_nodes = True
+        me.materials.append(mq)
+        sc.collection.objects.link(bpy.data.objects.new('Mirror_C', me))
 
     # --- cut the glass out of Body into its own parts, UVs across the glass
     for k, idx, lo, hi in split:
@@ -119,7 +212,20 @@ for car in args:
         me.materials.append(m)
         o = bpy.data.objects.new('Mirror_' + k, me)
         sc.collection.objects.link(o)
+    if wheel_faces:
+        nb = bmesh.new(); nb.from_mesh(body.data); nb.transform(body.matrix_world)
+        nb.faces.ensure_lookup_table()
+        bmesh.ops.delete(nb, geom=[f for f in nb.faces if f.index not in wheel_faces], context='FACES')
+        bmesh.ops.translate(nb, verts=nb.verts, vec=Vector(-wc))
+        me = bpy.data.meshes.new('SteeringWheel')
+        nb.to_mesh(me); nb.free()
+        for m in body.data.materials:
+            me.materials.append(m)
+        o = bpy.data.objects.new('SteeringWheel', me)
+        o.location = Vector(wc)
+        sc.collection.objects.link(o)
     allidx = set().union(*[s[1] for s in split]) if split else set()
+    allidx |= wheel_faces
     bm2 = bmesh.new(); bm2.from_mesh(body.data); bm2.faces.ensure_lookup_table()
     bmesh.ops.delete(bm2, geom=[f for f in bm2.faces if f.index in allidx], context='FACES')
     bm2.to_mesh(body.data); bm2.free(); bm.free()
@@ -129,5 +235,7 @@ for car in args:
     j = json.load(open(jp)) if os.path.exists(jp) else {}
     j['cockpit'] = gd(eye)
     j['mirrors'] = info
+    if wheel_faces:
+        j['steering'] = {'axis': gd(wn), 'radius': round(wr, 3)}
     json.dump(j, open(jp, 'w'), indent=1)
     print(car, 'written')
