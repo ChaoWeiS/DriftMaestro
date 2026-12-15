@@ -30,7 +30,7 @@
   #join button.choice small { font-size: 14px; font-weight: 500; opacity: .75; }
   #homeJoin { background: var(--paint); color: #111; }
   #join #practiceBtn { background: #2a2e37; color: var(--text); }
-  #homeTv { color: var(--dim); font-size: 15px; margin-top: 8px; }
+  #homeTv, #join3d { color: var(--dim); font-size: 15px; margin-top: 8px; }
   #join h1 { margin: 0 0 6px; font-size: 32px; letter-spacing: .5px; }
   #join h1 span { color: var(--paint); }
   #join p { margin: 0; color: var(--dim); font-weight: 500; }
@@ -257,6 +257,7 @@
   <button id="go">Next</button>
   <div class="err" id="err"></div>
   <button id="joinBack" class="ghost">Back</button>
+  <a id="join3d" href="#">Or drive in 3D on this phone (beta): its own 3D view, wheel or tilt</a>
   </div>
 </div>
 
@@ -1058,6 +1059,13 @@ function showHome(on) {
   if (!soloMode) $('joinSub').textContent = on ? 'Top-down drifting. Your phone is the wheel.' : 'Join the game on the TV';
 }
 $('homeJoin').onclick = () => { showHome(false); if (!$('code').value) $('code').focus(); };
+// the 3D game's driver screen, for this room (it has its own wheel / tilt controls on a phone)
+$('join3d').onclick = e => {
+  e.preventDefault();
+  const code = $('code').value.trim().toUpperCase();
+  if (code.length !== 4) { $('err').textContent = 'Type the code from the TV first'; $('code').focus(); return; }
+  location.href = 'https://chaoweis.github.io/DriftMaestro/3d/?join=' + encodeURIComponent(code);
+};
 $('joinBack').onclick = () => { $('err').textContent = ''; showHome(true); };
 $('practiceGo').onclick = async () => {
   const t = practiceTracks[practicePick];
