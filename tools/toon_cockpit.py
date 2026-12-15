@@ -55,6 +55,50 @@ EYE_Z = {'ae86': 1.10, 'nsx': 0.95, 'r34': 1.17, 'rx7': 1.05, 'supra': 1.07, 'ev
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
 
 
+def fit_inside_mirror(tree, bm, mats, guess):
+    """The inside mirror's face, measured: rays straight forward from the driver's side on a 5 mm
+    grid round the first guess; the face is the patch of hits around the middle that lies in one
+    plane (one material, each hit within 1 cm of its neighbour's depth), starting from the hit
+    nearest the driver. The quad goes over that patch, inset a
+    little so the housing's rim still shows round the glass."""
+    lo, hi = guess
+    cx, cz, cy = (lo.x + hi.x) / 2, (lo.z + hi.z) / 2, (lo.y + hi.y) / 2
+    step = 0.005
+    nx, nz = int(0.45 / step), int(0.24 / step)
+    grid = {}
+    for i in range(-nx // 2, nx // 2 + 1):
+        for k in range(-nz // 2, nz // 2 + 1):
+            o = Vector((cx + i * step, cy + 0.35, cz + k * step))
+            hit = tree.ray_cast(o, Vector((0, -1, 0)), 0.5)
+            if hit[0] is None or abs(hit[0].y - cy) > 0.08 or hit[1].y < 0.3:
+                continue
+            if 'glass' in mats[bm.faces[hit[2]].material_index].lower():
+                continue
+            grid[(i, k)] = (hit[0].y, bm.faces[hit[2]].material_index)
+    if not grid:
+        return guess
+    start = min(grid, key=lambda q: q[0] ** 2 + q[1] ** 2)     # the hit nearest the middle
+    seen = {start}; todo = [start]
+    while todo:
+        q = todo.pop()
+        for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            r = (q[0] + d[0], q[1] + d[1])
+            # one material, one surface (the face, not the housing's sides or what's behind)
+            if r in grid and r not in seen and grid[r][1] == grid[q][1] and abs(grid[r][0] - grid[q][0]) < 0.01:
+                seen.add(r); todo.append(r)
+    xs = [cx + q[0] * step for q in seen]; zs = [cz + q[1] * step for q in seen]
+    if len(seen) < 20 or max(xs) - min(xs) > 0.4 or max(zs) - min(zs) > 0.2:
+        return guess
+    ins = 0.08 * min(max(xs) - min(xs), max(zs) - min(zs))
+    # the face's plane (most mirrors are turned towards the driver): depth = a + b x + c z
+    A = np.array([[1.0, cx + q[0] * step, cz + q[1] * step] for q in seen])
+    plane = np.linalg.lstsq(A, np.array([grid[q][0] for q in seen]), rcond=None)[0]
+    print('  inside mirror face: %d cells, %.3f x %.3f m, turned %.0f deg' % (len(seen), max(xs) - min(xs),
+          max(zs) - min(zs), math.degrees(math.atan(plane[1]))))
+    y = max(grid[q][0] for q in seen)
+    return (Vector((min(xs) + ins, y - 0.01, min(zs) + ins)), Vector((max(xs) - ins, y, max(zs) - ins)), plane)
+
+
 def gd(v):
     """Blender (x, y, z) -> Godot (x, y, z): the model's front (-y) is Godot's +Z."""
     return [round(v[0], 4), round(v[2], 4), round(-v[1], 4)]
@@ -191,6 +235,8 @@ for car in args:
                     lo.x, hi.x = min(lo.x, min(xs_)), max(hi.x, max(xs_))
                 quad_c = (lo, hi)
                 break
+    if quad_c:
+        quad_c = fit_inside_mirror(tree, bm, mats, quad_c)
     info = {}
     split = []
     for k, fs in groups.items():
@@ -204,15 +250,18 @@ for car in args:
         print(car, 'mirror', k, len(fs), 'faces', info[k])
 
     if quad_c:
-        lo, hi = quad_c
-        y = hi.y + 0.004
+        lo, hi = quad_c[0], quad_c[1]
+        pl = quad_c[2] if len(quad_c) > 2 else (hi.y, 0.0, 0.0)
+        yy = lambda x, z: float(pl[0] + pl[1] * x + pl[2] * z) + 0.004     # on the face, just proud of it
         me = bpy.data.meshes.new('Mirror_C')
-        me.from_pydata([(hi.x, y, lo.z), (lo.x, y, lo.z), (lo.x, y, hi.z), (hi.x, y, hi.z)], [], [(0, 1, 2, 3)])
+        me.from_pydata([(x, yy(x, z), z) for x, z in ((hi.x, lo.z), (lo.x, lo.z), (lo.x, hi.z), (hi.x, hi.z))],
+                       [], [(0, 1, 2, 3)])
         uvl = me.uv_layers.new()
         for li, uv in enumerate([(0, 0), (1, 0), (1, 1), (0, 1)]):
             uvl.data[li].uv = uv
         me.update()
-        info['C'] = {'centre': gd((lo + hi) / 2 + Vector((0, 0.004, 0))), 'normal': [0.0, 0.0, -1.0],
+        mid_ = Vector(((lo.x + hi.x) / 2, yy((lo.x + hi.x) / 2, (lo.z + hi.z) / 2), (lo.z + hi.z) / 2))
+        info['C'] = {'centre': gd(mid_), 'normal': gd(Vector((-pl[1], 1.0, -pl[2])).normalized()),
                      'size': [round(hi.x - lo.x, 3), round(hi.z - lo.z, 3)]}
         print(car, 'mirror C (quad)', info['C'])
         mq = bpy.data.materials.new('mirror_glass'); mq.use_nodes = True

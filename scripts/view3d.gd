@@ -602,6 +602,8 @@ func _place_car(car: DriftCar, e: Dictionary) -> void:
 	var step := v_long / maxf(car.wheel_radius, 0.2) * dt
 	step = clampf(step, -MAX_SPIN_STEP, MAX_SPIN_STEP)
 	e.spin = fmod(float(e.spin) + step, TAU)
+	if not car.handbrake:                  # the handbrake locks the rear wheels: they stop turning
+		e.spin_r = fmod(float(e.get("spin_r", 0.0)) + step, TAU)
 	for key in e.wheels:
 		var w: Dictionary = e.wheels[key]
 		var steer := car.steer_angle if String(key).begins_with("F") else 0.0
@@ -611,7 +613,8 @@ func _place_car(car: DriftCar, e: Dictionary) -> void:
 		if not w.has("node"):
 			continue
 		var base: Transform3D = w.base
-		(w.node as Node3D).transform = Transform3D(Basis(Vector3.UP, steer) * Basis(Vector3.RIGHT, e.spin) * base.basis, base.origin)
+		var spin: float = e.spin if String(key).begins_with("F") else float(e.get("spin_r", 0.0))
+		(w.node as Node3D).transform = Transform3D(Basis(Vector3.UP, steer) * Basis(Vector3.RIGHT, spin) * base.basis, base.origin)
 	# tyre smoke at the rear wheels while sliding (same rule as the 2D view)
 	var sliding := car.is_sliding() and car.speed > 5.0
 	var rear := ["RL", "RR"]
