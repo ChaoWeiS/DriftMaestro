@@ -375,7 +375,7 @@ let mode = localStorage.getItem('dm_mode') === 'tilt' ? 'tilt' : 'wheel';   // '
 let carsData = null;
 const carsReady = fetch('/cars/cars.json').then(r => r.json()).then(d => { carsData = d; }).catch(() => {});
 let carId = localStorage.getItem('dm_car') || 'street';
-let bodyId = localStorage.getItem('dm_body') || 'gt';   // the look: separate from the handling (car type)
+let bodyId = localStorage.getItem('dm_body') || 'ae86';   // the look: separate from the handling (car type)
 // the paint: one of the TV's colours (the same 10 as game.gd PALETTE). If someone in the race
 // already wears it, the TV gives the nearest free one and says so (the 'assign' message).
 const COLOURS = ['#ffbf1a', '#e61f26', '#1f73f2', '#26cc4c', '#a640e6', '#ff730d', '#1accd9', '#f266b2', '#f2f2f2', '#333338'];
@@ -408,7 +408,7 @@ async function openGarage(fromEl, goLabel, onGo, skipControls) {
   await carsReady;
   if (!CarModel.type(carsData, carId).id) carId = 'street';
   const bodies = (carsData && carsData.bodies) || [];
-  if (!bodies.some(b => b.id === bodyId)) bodyId = (bodies[0] || { id: 'gt' }).id;
+  if (!bodies.some(b => b.id === bodyId)) bodyId = (bodies[0] || { id: 'ae86' }).id;
   drawBodies();
   drawColours();
   setPaint(paintChoice);
@@ -1329,7 +1329,7 @@ const SUN = [-0.5, -0.42, 0.76];                   // same sun as the TV (x righ
 const LIGHT_STEPS = 32;                            // lighting worked out for this many sun angles
 const bodyArt = new Map();
 function getArt(id) {
-  id = id || 'gt';
+  id = id || 'ae86';
   let a = bodyArt.get(id);
   if (a) return a;
   const img = n => { const i = new Image(); i.src = `/car/${id}/${n}`; return i; };
@@ -1425,7 +1425,7 @@ function onWorld(list) {
     seen.add(id);
     let o = cars.get(id);
     if (!o) { o = { dx: x, dy: y, dr: r }; cars.set(id, o); }
-    Object.assign(o, { x, y, r, vx, vy, w, a, col, sliding, body: body || 'gt', t: now });
+    Object.assign(o, { x, y, r, vx, vy, w, a, col, sliding, body: body || 'ae86', t: now });
   }
   for (const id of [...cars.keys()]) if (!seen.has(id)) cars.delete(id);
 }

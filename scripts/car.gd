@@ -19,7 +19,7 @@ const METRE := 32.0
 
 const PAINT_SHADER := preload("res://shaders/car_paint.gdshader")
 const BODIES_DIR := "res://assets/sprites/cars/"
-const DEFAULT_BODY := "gt"
+const DEFAULT_BODY := "ae86"
 ## The sun, for lighting the body (x right, y down the screen, z up): high in the top left.
 const SUN := Vector3(-0.5, -0.42, 0.76)
 

@@ -416,7 +416,7 @@ class PracticeRace {
   // what the dashboard needs, in the same shape the TV sends
   worldEntry(colour, body) {
     const c = this.car;
-    return ['me', c.x, c.y, c.r, c.vx, c.vy, -c.yaw, c.steer / PracticeRace.TUNE.maxSteer, colour, this.sliding() ? 1 : 0, body || 'gt'];
+    return ['me', c.x, c.y, c.r, c.vx, c.vy, -c.yaw, c.steer / PracticeRace.TUNE.maxSteer, colour, this.sliding() ? 1 : 0, body || 'ae86'];
   }
   feedback() {
     const c = this.car;
