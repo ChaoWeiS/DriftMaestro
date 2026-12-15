@@ -147,46 +147,48 @@ func _sz() -> Vector2:
 
 
 func _wheel_rect() -> Rect2:
+	# small, in the bottom-left corner (like a phone game's move stick): the road stays in view.
+	# Grabbing works anywhere on the lower left, not only on the drawing.
 	var s := _sz()
-	var d := minf(s.x * 0.34, s.y * 0.62)
-	return Rect2(Vector2(s.x * 0.03, s.y - d - s.y * 0.04), Vector2(d, d))
+	var d := s.y * 0.40
+	var m := s.y * 0.04
+	return Rect2(Vector2(m * 1.5, s.y - d - m), Vector2(d, d))
 
 
-## The right-hand cluster (wheel mode) or the two sides (tilt mode): name -> Rect2.
+## The pedals in the bottom-right corner (or brake left / gas right when tilting): name -> Rect2.
 func _pads() -> Dictionary:
 	var s := _sz()
 	var m := s.y * 0.04
+	var pw := s.y * 0.15          # pedal width
+	var ph := s.y * 0.30          # pedal height
+	var hb := s.y * 0.17          # handbrake button
 	if mode == "tilt":
-		var w := s.x * 0.18
-		var top := s.y * 0.36
-		var h := s.y - top - m
 		return {
-			"hand": Rect2(Vector2(m, top), Vector2(w, h * 0.3 - 6)),
-			"brake": Rect2(Vector2(m, top + h * 0.3 + 6), Vector2(w, h * 0.7 - 6)),
-			"gas": Rect2(Vector2(s.x - m - w, top), Vector2(w, h)),
+			"hand": Rect2(Vector2(m * 1.5, s.y - m - ph - hb - 10), Vector2(pw, hb)),
+			"brake": Rect2(Vector2(m * 1.5, s.y - m - ph), Vector2(pw, ph)),
+			"gas": Rect2(Vector2(s.x - m * 1.5 - pw, s.y - m - ph), Vector2(pw, ph)),
 		}
-	var cw := s.x * 0.30
-	var top2 := s.y * 0.34
-	var h2 := s.y - top2 - m
-	var x0 := s.x - m - cw
-	var hw := (cw - 10) * 0.5
+	# one low row along the bottom-right edge (keeps the door mirror on that side in view)
+	var gx := s.x - m * 1.5 - pw
+	var bx := gx - 10 - pw
 	return {
-		"hand": Rect2(Vector2(x0, top2), Vector2(cw, h2 * 0.28)),
-		"brake": Rect2(Vector2(x0, top2 + h2 * 0.28 + 10), Vector2(hw, h2 * 0.72 - 10)),
-		"gas": Rect2(Vector2(x0 + hw + 10, top2 + h2 * 0.28 + 10), Vector2(hw, h2 * 0.72 - 10)),
+		"hand": Rect2(Vector2(bx - 10 - pw, s.y - m - hb), Vector2(pw, hb)),
+		"brake": Rect2(Vector2(bx, s.y - m - ph), Vector2(pw, ph)),
+		"gas": Rect2(Vector2(gx, s.y - m - ph), Vector2(pw, ph)),
 	}
 
 
 func _layout_buttons() -> void:
+	# small, along the top-left edge
 	var s := _sz()
-	var bw := s.x * 0.1
-	var bh := s.y * 0.085
-	var y := s.y * 0.17
+	var bh := s.y * 0.07
+	var y := s.y * 0.03
+	var x := s.x * 0.28
 	_buttons = {
-		"mode": Rect2(Vector2(s.x * 0.03, y), Vector2(bw * 1.3, bh)),
-		"camera": Rect2(Vector2(s.x * 0.03 + bw * 1.3 + 12, y), Vector2(bw, bh)),
-		"start": Rect2(Vector2(s.x * 0.5 - bw * 0.75, s.y * 0.2), Vector2(bw * 1.5, bh * 1.2)),
-		"leave": Rect2(Vector2(s.x * 0.03, y + bh + 12), Vector2(bw, bh)),
+		"mode": Rect2(Vector2(x, y), Vector2(bh * 2.4, bh)),
+		"camera": Rect2(Vector2(x + bh * 2.4 + 8, y), Vector2(bh * 2.1, bh)),
+		"leave": Rect2(Vector2(x + bh * 4.5 + 16, y), Vector2(bh * 1.8, bh)),
+		"start": Rect2(Vector2(s.x * 0.5 - bh * 2.0, s.y * 0.2), Vector2(bh * 4.0, bh * 1.3)),
 	}
 
 
@@ -196,22 +198,22 @@ var show_start := false          # pc_client: the race host on the grid / after 
 func _draw() -> void:
 	_layout_buttons()
 	var font := get_theme_default_font()
-	var fs := int(_sz().y * 0.035)
+	var fs := int(_sz().y * 0.03)
 	var pads := _pads()
 	if mode == "wheel":
 		var r := _wheel_rect()
 		draw_set_transform(r.get_center(), deg_to_rad(_wheel_deg), Vector2.ONE)
-		draw_texture_rect(_wheel_tex, Rect2(-r.size * 0.5, r.size), false, Color(1, 1, 1, 0.93))
+		draw_texture_rect(_wheel_tex, Rect2(-r.size * 0.5, r.size), false, Color(1, 1, 1, 0.8))
 		draw_set_transform(Vector2.ZERO)
 	for k in pads:
 		var p: Rect2 = pads[k]
 		var on: bool = (k == "hand" and hand) or (k == "gas" and gas > 0.0) or (k == "brake" and brake > 0.0)
-		var bg := Color(0.11, 0.12, 0.15, 0.78)
+		var bg := Color(0.11, 0.12, 0.15, 0.45)
 		if k == "hand":
-			bg = Color(0.91, 0.27, 0.24, 0.9) if on else Color(0.16, 0.18, 0.22, 0.8)
+			bg = Color(0.91, 0.27, 0.24, 0.85) if on else Color(0.16, 0.18, 0.22, 0.5)
 		draw_rect(p, bg, true)
 		if k == "hand":
-			draw_string(font, Vector2(p.position.x, p.get_center().y + fs * 0.35), "HANDBRAKE", HORIZONTAL_ALIGNMENT_CENTER, p.size.x, fs, Color(0.85, 0.87, 0.9))
+			draw_string(font, Vector2(p.position.x, p.get_center().y + fs * 0.35), "HAND", HORIZONTAL_ALIGNMENT_CENTER, p.size.x, fs, Color(0.85, 0.87, 0.9))
 			continue
 		var v := gas if k == "gas" else brake
 		if v > 0.0:
@@ -230,7 +232,7 @@ func _draw() -> void:
 		var txt := {"mode": "Tilt" if mode == "wheel" else "Wheel", "camera": "Camera", "start": "Start race", "leave": "Leave"}[k] as String
 		if k == "mode":
 			txt = "Use " + txt
-		draw_rect(b, Color(1.0, 0.76, 0.1, 0.95) if k == "start" else Color(0.1, 0.11, 0.13, 0.75), true)
+		draw_rect(b, Color(1.0, 0.76, 0.1, 0.95) if k == "start" else Color(0.1, 0.11, 0.13, 0.55), true)
 		draw_string(font, Vector2(b.position.x, b.get_center().y + fs * 0.35), txt, HORIZONTAL_ALIGNMENT_CENTER, b.size.x, fs,
 			Color(0.07, 0.07, 0.07) if k == "start" else Color(0.92, 0.93, 0.95))
 	if _sz().y > _sz().x:
@@ -274,7 +276,7 @@ func _touch_down(i: int, p: Vector2) -> void:
 			_press(k, p, pads[k])
 			get_viewport().set_input_as_handled()
 			return
-	if mode == "wheel" and _steer_touch < 0 and p.x < _sz().x * 0.5 and p.y > _sz().y * 0.3:
+	if mode == "wheel" and _steer_touch < 0 and p.x < _sz().x * 0.4 and p.y > _sz().y * 0.35:
 		_steer_touch = i
 		_last_ang = _finger_angle(p)
 		get_viewport().set_input_as_handled()
