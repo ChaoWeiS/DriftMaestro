@@ -41,6 +41,8 @@ var _tach: Tachometer
 var _engine: EngineAudio
 var _touch: TouchDrive            # a phone or tablet: on-screen wheel / tilt and pedals
 var _touch_on := false
+var _mm: Control
+var _wait_map := 0.0              # seconds joined without the track yet
 var _control_btns := {}
 var _go_row: Control
 var _sub: Label
@@ -217,6 +219,7 @@ func _build_ui() -> void:
 	var mm := MiniMap.new()
 	mm.game = self
 	_hud.add_child(mm)
+	_mm = mm
 	# touch controls: made on any web page (and phones), shown once the screen looks like a phone's or
 	# is touched at all (some phone browsers don't say they're touch screens)
 	if OS.has_feature("web") or TouchDrive.wanted():
@@ -253,6 +256,9 @@ func _touch_mode() -> void:
 	get_tree().root.content_scale_factor = 1.5     # bigger text and buttons on a small screen (the form scrolls)
 	if _help:
 		_help.visible = false
+	if _mm:
+		_mm.scale = Vector2(0.5, 0.5)              # a phone: the map was a quarter of the screen
+	_info.add_theme_font_size_override("font_size", 20)
 	Fullscreen.hide_button()                       # it sat on the gas pedal; a touch goes full screen anyway
 	_sync_controls_picker()
 	if _go_row and _name_in:
@@ -710,8 +716,12 @@ func _update_hud(dt: float) -> void:
 		_touch.show_start = (stt == 0 or stt == 3) and int(_fb.get("host", 0)) == 1
 	_tach.visible = me != null and not _fb.is_empty()
 	if _my_id != "" and track == null:
-		_center.text = "Loading the race…"           # not just an empty green field
-	elif _center.text == "Loading the race…":
+		# not just an empty green field. The TV sends the track when a driver joins; a TV game in a
+		# browser tab that isn't showing is paused by the browser, and then nothing comes.
+		_wait_map += dt
+		_center.text = "Loading the race…" if _wait_map < 4.0 else "Waiting for the TV…\nkeep its game on screen"
+	elif _wait_map > 0.0:
+		_wait_map = 0.0
 		_center.text = ""
 	if _touch and _touch.visible:
 		# a phone: the rev counter beside the pedals, not over the road
@@ -719,6 +729,7 @@ func _update_hud(dt: float) -> void:
 		_tach.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		_tach.position = _touch.position + r.position
 		_tach.size = r.size
+		_info.position = Vector2(_touch.position.x + 16, _touch.size.y * 0.12)   # under the buttons, not behind them
 	if me == null or _fb.is_empty():
 		_info.text = ""
 		_engine.stop()

@@ -39,7 +39,7 @@ func _process(_dt: float) -> void:
 	var net = game.get_node_or_null("NetHost")
 	if net and net.get("_panel") and net._panel.visible:
 		panel_w = 300.0
-	position = Vector2(get_parent().get_viewport().get_visible_rect().size.x - SIZE - 24.0 - panel_w, 24.0)
+	position = Vector2(get_parent().get_viewport().get_visible_rect().size.x - SIZE * scale.x - 24.0 - panel_w, 24.0)
 	queue_redraw()
 
 
