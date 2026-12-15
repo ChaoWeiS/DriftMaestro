@@ -3,7 +3,7 @@
  "source": "LePoint_BAT TOON Japan (Sketchfab, CC BY 4.0)",
  "cockpit": [
   -0.34,
-  1.1885,
+  1.3053,
   -0.14
  ],
  "mirrors": {
@@ -58,9 +58,9 @@
  },
  "steering": {
   "axis": [
-   0.0001,
-   0.2569,
-   -0.9664
+   -0.0013,
+   0.2545,
+   -0.9671
   ],
   "radius": 0.17
  }

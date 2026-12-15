@@ -701,6 +701,12 @@ func _update_hud(dt: float) -> void:
 		var stt := int(_fb.get("st", 0))
 		_touch.show_start = (stt == 0 or stt == 3) and int(_fb.get("host", 0)) == 1
 	_tach.visible = me != null and not _fb.is_empty()
+	if _touch and _touch.visible:
+		# a phone: the rev counter beside the pedals, not over the road
+		var r := _touch.tach_rect()
+		_tach.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		_tach.position = _touch.position + r.position
+		_tach.size = r.size
 	if me == null or _fb.is_empty():
 		_info.text = ""
 		_engine.stop()

@@ -41,9 +41,12 @@ EYE_BACK = 0.50          # eyes this far behind the wheel's centre
 # its seat's place in the top view suggested: found without)
 WHEEL_Y = {'ae86': -0.41, 'nsx': -0.49, 'r34': -0.225, 'rx7': -0.175, 'supra': None, 'evo6': -0.36, 'impreza': -0.30}
 BACK = {'supra': 0.66, 'rx7': 0.56}   # its wheel sits further forward of the seat
-EYE_UP = 0.62            # above the seat cushion (a seated driver)
-UP = {'supra': 0.71}     # its cushion is set low: the eye at the same height over the dash as the others
-HEAD_ROOM = 0.10         # at least this far under the roof lining
+EYE_UP = 0.74            # above the seat cushion (a seated driver, sat up to see the road over the dash)
+UP = {'supra': 0.83}
+FIT_UP = {'supra': 0.71}
+RIM = {'ae86': 0.07}
+RIM_AREA = {'ae86': 0.015}  # and its rim is a few big faces     # its rim stands further out from what the search sees (its spokes)     # its cushion is set low: the eye at the same height over the dash as the others
+HEAD_ROOM = 0.05         # at least this far under the roof lining
 
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
 
@@ -75,6 +78,9 @@ for car in args:
     hit = tree.ray_cast(Vector((ex, ey, roof - 0.05)), Vector((0, 0, -1)))
     seat = hit[0].z if hit[0] else 0.45
     ez = min(roof - HEAD_ROOM, seat + UP.get(car, EYE_UP))
+    # where the steering wheel search looks from: a lower, seated eye (from up high the pillars and
+    # dash crowd in front of the wheel)
+    fz = min(roof - 0.10, seat + FIT_UP.get(car, 0.62))
     eye = (ex, ey, ez)
     print(car, 'roof %.2f seat %.2f eye' % (roof, seat), [round(x, 3) for x in eye])
 
@@ -85,12 +91,12 @@ for car in args:
         for pit in np.arange(-70, 0, 0.7):
             yr, pr = math.radians(yaw), math.radians(pit)
             dv = Vector((math.sin(yr) * math.cos(pr), -math.cos(yr) * math.cos(pr), math.sin(pr)))
-            loc, nrm, idx, dist = tree.ray_cast(Vector(eye), dv, 1.2)
+            loc, nrm, idx, dist = tree.ray_cast(Vector((ex, ey, fz)), dv, 1.2)
             if loc is None or mats[bm.faces[idx].material_index] in ('glass_tint', 'paint'):
                 continue
             hits.append((loc.x, loc.y, loc.z, dist))
     H = np.array(hits)
-    ok = (np.abs(H[:, 0] - ex) < 0.25) & (H[:, 2] < ez - 0.05) & (H[:, 2] > ez - 0.75) & (H[:, 1] < ey - 0.15)
+    ok = (np.abs(H[:, 0] - ex) < 0.25) & (H[:, 2] < fz - 0.05) & (H[:, 2] > fz - 0.75) & (H[:, 1] < ey - 0.15)
     if WHEEL_Y.get(car) is not None:
         ok &= np.abs(H[:, 1] - WHEEL_Y[car]) < 0.16
     S_ = H[ok]
@@ -105,13 +111,30 @@ for car in args:
             wn = -wn                      # towards the driver
     v = S_ - wc; a = v @ wn; rad = np.linalg.norm(v - np.outer(a, wn), axis=1)
     wr = float(min(np.percentile(rad[(rad < 0.24) & (np.abs(a) < 0.05)], 97), 0.23))
-    wheel_faces = set()
-    for f in bm.faces:
-        if mats[f.material_index] in ('glass_tint', 'paint') or f.calc_area() > 0.004:
-            continue
-        v = np.array(f.calc_center_median()) - wc; a = v @ wn; rad = np.linalg.norm(v - a * wn)
-        if rad < wr + 0.03 and -0.05 < a < 0.04 and (a > -0.025 or rad < 0.4 * wr):
-            wheel_faces.add(f.index)
+    # take the small faces on that disc; then its turning centre and axis from the wheel itself
+    # (the rays see more of its top than its bottom, so their middle sits high): its column is the
+    # direction it's thinnest in, its centre the middle of its extent across that; and again from
+    # there (the first disc can sit tilted on a wheel with a big hub)
+    for _pass in range(3):
+        wheel_faces = set()
+        for f in bm.faces:
+            if mats[f.material_index] in ('glass_tint', 'paint') or f.calc_area() > RIM_AREA.get(car, 0.004):
+                continue
+            v = np.array(f.calc_center_median()) - wc; a = v @ wn; rad = np.linalg.norm(v - a * wn)
+            if rad < wr + RIM.get(car, 0.03) and -0.05 < a < 0.06 and (a > -0.025 or rad < 0.4 * wr):
+                wheel_faces.add(f.index)
+        # drop long faces that only start on the wheel (a dash edge running past it)
+        wheel_faces = {i for i in wheel_faces
+                       if max(np.linalg.norm(np.array(v.co) - wc) for v in bm.faces[i].verts) < wr + 0.07}
+        if not wheel_faces:
+            break
+        V = np.array(list({tuple(v.co) for i in wheel_faces for v in bm.faces[i].verts}))
+        c0 = V.mean(0)
+        axes = np.linalg.svd(V - c0)[2]
+        wn = axes[2] if axes[2][1] > 0 else -axes[2]
+        u_, v_ = axes[0], axes[1]
+        pu, pv = (V - c0) @ u_, (V - c0) @ v_
+        wc = c0 + u_ * (pu.max() + pu.min()) / 2 + v_ * (pv.max() + pv.min()) / 2
     print(car, 'steering wheel', np.round(wc, 3), 'axis', np.round(wn, 3), 'r %.3f' % wr, len(wheel_faces), 'faces')
 
     # --- the mirror glass: rear-facing faces of the given material out on the mirror heads

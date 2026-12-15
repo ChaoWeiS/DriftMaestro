@@ -41,9 +41,9 @@
 			"mesh":4,
 			"name":"SteeringWheel",
 			"translation":[
-				-0.3611091077327728,
-				0.7454324960708618,
-				0.4771619439125061
+				-0.3639425039291382,
+				0.7680397033691406,
+				0.4648275673389435
 			]
 		},
 		{
@@ -815,7 +815,7 @@
 		{
 			"bufferView":24,
 			"componentType":5126,
-			"count":2213,
+			"count":1989,
 			"max":[
 				0.700904130935669,
 				1.2330303192138672,
@@ -831,19 +831,19 @@
 		{
 			"bufferView":25,
 			"componentType":5126,
-			"count":2213,
+			"count":1989,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":26,
 			"componentType":5126,
-			"count":2213,
+			"count":1989,
 			"type":"VEC2"
 		},
 		{
 			"bufferView":27,
 			"componentType":5123,
-			"count":2589,
+			"count":2331,
 			"type":"SCALAR"
 		},
 		{
@@ -1087,35 +1087,35 @@
 		{
 			"bufferView":56,
 			"componentType":5126,
-			"count":397,
+			"count":601,
 			"max":[
-				0.2568611204624176,
-				0.1638290286064148,
-				0.10926419496536255
+				0.20192676782608032,
+				0.19264954328536987,
+				0.06271615624427795
 			],
 			"min":[
-				-0.23809561133384705,
-				-0.16371196508407593,
-				-0.09135448932647705
+				-0.20192348957061768,
+				-0.18631917238235474,
+				-0.07902011275291443
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":57,
 			"componentType":5126,
-			"count":397,
+			"count":601,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":58,
 			"componentType":5126,
-			"count":397,
+			"count":601,
 			"type":"VEC2"
 		},
 		{
 			"bufferView":59,
 			"componentType":5123,
-			"count":501,
+			"count":759,
 			"type":"SCALAR"
 		},
 		{
@@ -1662,500 +1662,500 @@
 		},
 		{
 			"buffer":0,
-			"byteLength":26556,
+			"byteLength":23868,
 			"byteOffset":1192444,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":26556,
-			"byteOffset":1219000,
+			"byteLength":23868,
+			"byteOffset":1216312,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":17704,
-			"byteOffset":1245556,
+			"byteLength":15912,
+			"byteOffset":1240180,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":5178,
-			"byteOffset":1263260,
+			"byteLength":4662,
+			"byteOffset":1256092,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":144,
-			"byteOffset":1268440,
+			"byteOffset":1260756,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":144,
-			"byteOffset":1268584,
+			"byteOffset":1260900,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":96,
-			"byteOffset":1268728,
+			"byteOffset":1261044,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":24,
-			"byteOffset":1268824,
+			"byteOffset":1261140,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":3612,
-			"byteOffset":1268848,
+			"byteOffset":1261164,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":3612,
-			"byteOffset":1272460,
+			"byteOffset":1264776,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":2408,
-			"byteOffset":1276072,
+			"byteOffset":1268388,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":1776,
-			"byteOffset":1278480,
+			"byteOffset":1270796,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":672,
-			"byteOffset":1280256,
+			"byteOffset":1272572,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":672,
-			"byteOffset":1280928,
+			"byteOffset":1273244,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":448,
-			"byteOffset":1281600,
+			"byteOffset":1273916,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":168,
-			"byteOffset":1282048,
+			"byteOffset":1274364,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":6552,
-			"byteOffset":1282216,
+			"byteOffset":1274532,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":6552,
-			"byteOffset":1288768,
+			"byteOffset":1281084,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":4368,
-			"byteOffset":1295320,
+			"byteOffset":1287636,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":1608,
-			"byteOffset":1299688,
+			"byteOffset":1292004,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":276,
-			"byteOffset":1301296,
+			"byteOffset":1293612,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":276,
-			"byteOffset":1301572,
+			"byteOffset":1293888,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":184,
-			"byteOffset":1301848,
+			"byteOffset":1294164,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":66,
-			"byteOffset":1302032,
+			"byteOffset":1294348,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":144,
-			"byteOffset":1302100,
+			"byteOffset":1294416,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":144,
-			"byteOffset":1302244,
+			"byteOffset":1294560,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":96,
-			"byteOffset":1302388,
+			"byteOffset":1294704,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":60,
-			"byteOffset":1302484,
+			"byteOffset":1294800,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":144,
-			"byteOffset":1302544,
+			"byteOffset":1294860,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":144,
-			"byteOffset":1302688,
+			"byteOffset":1295004,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":96,
-			"byteOffset":1302832,
+			"byteOffset":1295148,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":60,
-			"byteOffset":1302928,
+			"byteOffset":1295244,
 			"target":34963
 		},
 		{
 			"buffer":0,
-			"byteLength":4764,
-			"byteOffset":1302988,
+			"byteLength":7212,
+			"byteOffset":1295304,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":4764,
-			"byteOffset":1307752,
+			"byteLength":7212,
+			"byteOffset":1302516,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":3176,
-			"byteOffset":1312516,
+			"byteLength":4808,
+			"byteOffset":1309728,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":1002,
-			"byteOffset":1315692,
+			"byteLength":1518,
+			"byteOffset":1314536,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":73800,
-			"byteOffset":1316696,
+			"byteOffset":1316056,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":73800,
-			"byteOffset":1390496,
+			"byteOffset":1389856,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":49200,
-			"byteOffset":1464296,
+			"byteOffset":1463656,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":14712,
-			"byteOffset":1513496,
+			"byteOffset":1512856,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":1044,
-			"byteOffset":1528208,
+			"byteOffset":1527568,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":1044,
-			"byteOffset":1529252,
+			"byteOffset":1528612,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":696,
-			"byteOffset":1530296,
+			"byteOffset":1529656,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":246,
-			"byteOffset":1530992,
+			"byteOffset":1530352,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":18360,
-			"byteOffset":1531240,
+			"byteOffset":1530600,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":18360,
-			"byteOffset":1549600,
+			"byteOffset":1548960,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":12240,
-			"byteOffset":1567960,
+			"byteOffset":1567320,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":4140,
-			"byteOffset":1580200,
+			"byteOffset":1579560,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":73620,
-			"byteOffset":1584340,
+			"byteOffset":1583700,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":73620,
-			"byteOffset":1657960,
+			"byteOffset":1657320,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":49080,
-			"byteOffset":1731580,
+			"byteOffset":1730940,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":14712,
-			"byteOffset":1780660,
+			"byteOffset":1780020,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":1020,
-			"byteOffset":1795372,
+			"byteOffset":1794732,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":1020,
-			"byteOffset":1796392,
+			"byteOffset":1795752,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":680,
-			"byteOffset":1797412,
+			"byteOffset":1796772,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":246,
-			"byteOffset":1798092,
+			"byteOffset":1797452,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":18360,
-			"byteOffset":1798340,
+			"byteOffset":1797700,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":18360,
-			"byteOffset":1816700,
+			"byteOffset":1816060,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":12240,
-			"byteOffset":1835060,
+			"byteOffset":1834420,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":4140,
-			"byteOffset":1847300,
+			"byteOffset":1846660,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":73524,
-			"byteOffset":1851440,
+			"byteOffset":1850800,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":73524,
-			"byteOffset":1924964,
+			"byteOffset":1924324,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":49016,
-			"byteOffset":1998488,
+			"byteOffset":1997848,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":14712,
-			"byteOffset":2047504,
+			"byteOffset":2046864,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":1044,
-			"byteOffset":2062216,
+			"byteOffset":2061576,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":1044,
-			"byteOffset":2063260,
+			"byteOffset":2062620,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":696,
-			"byteOffset":2064304,
+			"byteOffset":2063664,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":17964,
-			"byteOffset":2065000,
+			"byteOffset":2064360,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":17964,
-			"byteOffset":2082964,
+			"byteOffset":2082324,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":11976,
-			"byteOffset":2100928,
+			"byteOffset":2100288,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":4140,
-			"byteOffset":2112904,
+			"byteOffset":2112264,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":73596,
-			"byteOffset":2117044,
+			"byteOffset":2116404,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":73596,
-			"byteOffset":2190640,
+			"byteOffset":2190000,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":49064,
-			"byteOffset":2264236,
+			"byteOffset":2263596,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":14712,
-			"byteOffset":2313300,
+			"byteOffset":2312660,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":1044,
-			"byteOffset":2328012,
+			"byteOffset":2327372,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":1044,
-			"byteOffset":2329056,
+			"byteOffset":2328416,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":696,
-			"byteOffset":2330100,
+			"byteOffset":2329460,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":18012,
-			"byteOffset":2330796,
+			"byteOffset":2330156,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":18012,
-			"byteOffset":2348808,
+			"byteOffset":2348168,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":12008,
-			"byteOffset":2366820,
+			"byteOffset":2366180,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":4140,
-			"byteOffset":2378828,
+			"byteOffset":2378188,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":2382968,
+			"byteLength":2382328,
 			"uri":"model.bin"
 		}
 	]

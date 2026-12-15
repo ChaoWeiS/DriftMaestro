@@ -161,21 +161,33 @@ func _pads() -> Dictionary:
 	var m := s.y * 0.04
 	var pw := s.y * 0.15          # pedal width
 	var ph := s.y * 0.30          # pedal height
-	var hb := s.y * 0.17          # handbrake button
+	var hb := s.y * 0.13          # handbrake button
 	if mode == "tilt":
 		return {
 			"hand": Rect2(Vector2(m * 1.5, s.y - m - ph - hb - 10), Vector2(pw, hb)),
 			"brake": Rect2(Vector2(m * 1.5, s.y - m - ph), Vector2(pw, ph)),
 			"gas": Rect2(Vector2(s.x - m * 1.5 - pw, s.y - m - ph), Vector2(pw, ph)),
 		}
-	# one low row along the bottom-right edge (keeps the door mirror on that side in view)
+	# brake and gas along the bottom-right edge, the handbrake right above them
 	var gx := s.x - m * 1.5 - pw
 	var bx := gx - 10 - pw
 	return {
-		"hand": Rect2(Vector2(bx - 10 - pw, s.y - m - hb), Vector2(pw, hb)),
+		"hand": Rect2(Vector2(bx, s.y - m - ph - 10 - hb), Vector2(pw * 2 + 10, hb)),
 		"brake": Rect2(Vector2(bx, s.y - m - ph), Vector2(pw, ph)),
 		"gas": Rect2(Vector2(gx, s.y - m - ph), Vector2(pw, ph)),
 	}
+
+
+## Where the rev counter goes (pc_client.gd puts it there): left of the pedals, out of the way.
+func tach_rect() -> Rect2:
+	var s := _sz()
+	var m := s.y * 0.04
+	var th := s.y * 0.2
+	var tw := th * 2.0
+	if mode == "tilt":
+		return Rect2(Vector2(s.x * 0.5 - tw * 0.5, s.y - m - th), Vector2(tw, th))
+	var left: float = (_pads().brake as Rect2).position.x
+	return Rect2(Vector2(left - 14 - tw, s.y - m - th), Vector2(tw, th))
 
 
 func _layout_buttons() -> void:
