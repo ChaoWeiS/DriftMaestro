@@ -30,6 +30,7 @@ var _my_color := Color.WHITE
 var _joined := false
 var _fb := {}
 var _send_t := 0.0
+const KEY_STEER_RATE := 3.5         ## keys: full lock in ~0.3 s
 var _st := {"steer": 0.0, "throttle": 0.0, "brake": 0.0}
 var _view: View3D
 var _hud: CanvasLayer
@@ -485,8 +486,10 @@ func _process(dt: float) -> void:
 				_handle(_ws.get_packet().get_string_from_utf8())
 			_send_t += dt
 			if _my_id != "" and _send_t >= 1.0 / 60.0:
+				# the time since the last send, not this frame's: on a 144 Hz screen this runs every
+				# third frame, and the keys' steering and throttle ramps ran at a third of their speed
+				_send_input(_send_t)
 				_send_t = 0.0
-				_send_input(dt)
 		elif st == WebSocketPeer.STATE_CLOSED and _joined:
 			_joined = false
 			_my_id = ""
@@ -629,7 +632,9 @@ func _send_input(dt: float) -> void:
 	var touching := dir != 0.0 or absf(pad_x) > 0.15
 	var me: DriftCar = players[_my_id].car if players.has(_my_id) else null
 	if dir != 0.0:
-		_st.steer = move_toward(_st.steer, dir, 2.5 * dt)
+		if _st.steer * dir < 0.0:
+			_st.steer = 0.0                  # the other way: straight from the middle, not back through it
+		_st.steer = move_toward(_st.steer, dir, KEY_STEER_RATE * dt)
 	elif absf(pad_x) > 0.15:
 		_st.steer = -signf(pad_x) * inverse_lerp(0.15, 1.0, absf(pad_x))
 	elif me:

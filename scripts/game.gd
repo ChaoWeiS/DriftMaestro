@@ -845,7 +845,9 @@ func _read_keyboards(dt: float) -> void:
 		var touching := dir != 0.0
 		var car: DriftCar = players[id].car
 		if touching:
-			st.steer = move_toward(st.steer, dir, 2.5 * dt)
+			if st.steer * dir < 0.0:
+				st.steer = 0.0                  # the other way: straight from the middle
+			st.steer = move_toward(st.steer, dir, 3.5 * dt)
 		else:
 			st.steer = rad_to_deg(car.steer_angle) / car.max_steer_deg   # follow the self-centring wheel
 		st.throttle = move_toward(st.throttle, 1.0 if Input.is_physical_key_pressed(k.gas) else 0.0, 4.0 * dt)
@@ -866,7 +868,9 @@ func _read_solo(dt: float) -> void:
 	var pad_x := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
 	var touching := dir != 0.0 or absf(pad_x) > 0.15
 	if dir != 0.0:
-		st.steer = move_toward(st.steer, dir, 2.5 * dt)
+		if st.steer * dir < 0.0:
+			st.steer = 0.0                  # the other way: straight from the middle
+		st.steer = move_toward(st.steer, dir, 3.5 * dt)
 	elif absf(pad_x) > 0.15:
 		st.steer = -signf(pad_x) * inverse_lerp(0.15, 1.0, absf(pad_x))   # stick left = steer left
 	else:
