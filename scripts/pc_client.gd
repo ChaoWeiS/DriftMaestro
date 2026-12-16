@@ -43,7 +43,12 @@ var _engine: EngineAudio
 var _touch: TouchDrive            # a phone or tablet: on-screen wheel / tilt and pedals
 var _touch_on := false
 var _mm: Control
-var _wait_map := 0.0              # seconds joined without the track yet
+var _wait_map := 0.0
+
+
+## The car driven on this screen (the map follows it).
+func local_car() -> DriftCar:
+	return players[_my_id].car if players.has(_my_id) else null              # seconds joined without the track yet
 var _control_btns := {}
 var _go_row: Control
 var _sub: Label

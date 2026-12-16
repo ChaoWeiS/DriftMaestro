@@ -74,6 +74,31 @@ const KEYBOARD := {
 	"kb2": {"left": KEY_LEFT, "right": KEY_RIGHT, "gas": KEY_UP, "brake": KEY_DOWN, "hand": KEY_ENTER, "name": "Keys Arrows"},
 }
 var _kb_state := {}
+# Multiplayer: whoever runs the TV/PC can race too ("Drive here"): one car on this PC's keys and
+# gamepad, and this screen rides with it in 3D (the others drive on their phones or PCs)
+const HOST_ID := "host"
+var _drive_button: Button
+
+
+## The car this PC drives: yours in single player, the host's in multiplayer (or none).
+func local_car() -> DriftCar:
+	if mode == "single":
+		return players[solo_id].car if players.has(solo_id) else null
+	return players[HOST_ID].car if players.has(HOST_ID) else null
+
+
+func toggle_host_drive() -> void:
+	if players.has(HOST_ID):
+		remove_player(HOST_ID)
+	else:
+		# the car, handling and colour last picked on the single-player setup screen
+		var col: Variant = $StartMenu.solo_color
+		for id in players:
+			if (players[id].car as DriftCar).paint_color.is_equal_approx(col):
+				col = null                 # someone already has it: the next free colour
+		var car: DriftCar = add_player(HOST_ID, "Host", col)
+		car.apply_tune($StartMenu.solo_type, {"body": $StartMenu.solo_body})
+	_update_controls()
 
 var _center: Label
 var _controls: HBoxContainer
@@ -747,7 +772,7 @@ const MAX_STEP := 1.0 / 120.0
 func _process(dt: float) -> void:
 	# single player in 3D drives from behind the car (multiplayer keeps the TV's overhead view)
 	editing_now = $Editor.editing
-	view3d.chase = players[solo_id].car if mode == "single" and players.has(solo_id) else null
+	view3d.chase = local_car()
 	if OS.has_environment("DM_CHASE") and not players.is_empty():   # testing: ride in the first car
 		view3d.chase = players[players.keys()[int(OS.get_environment("DM_CHASE"))]].car
 	# Simulate every rendered frame (split into small steps) rather than at a
@@ -776,7 +801,7 @@ func _cycle_camera() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if $Editor.editing or mode == "":
 		return
-	if mode == "single" and event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_Y:
+	if local_car() != null and event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_Y:
 		_cycle_camera()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -802,6 +827,9 @@ func _unhandled_input(event: InputEvent) -> void:
 					add_player("kb2", KEYBOARD.kb2.name)
 			KEY_F5:
 				_on_start_pressed()
+			KEY_C:
+				if players.has(HOST_ID):
+					_cycle_camera()
 			KEY_TAB:
 				set_chrome(not chrome_visible)
 			# TV views: PageUp / PageDown always, the arrows too unless a keyboard driver uses them
@@ -810,16 +838,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_PAGEDOWN:
 				_step_view(1)
 			KEY_LEFT:
-				if not players.has("kb2"):
+				if not players.has("kb2") and not players.has(HOST_ID):
 					_step_view(-1)
 			KEY_RIGHT:
-				if not players.has("kb2"):
+				if not players.has("kb2") and not players.has(HOST_ID):
 					_step_view(1)
 			KEY_UP:
-				if not players.has("kb2"):
+				if not players.has("kb2") and not players.has(HOST_ID):
 					_step_angle(-1)
 			KEY_DOWN:
-				if not players.has("kb2"):
+				if not players.has("kb2") and not players.has(HOST_ID):
 					_step_angle(1)
 			KEY_BRACKETLEFT:
 				next_track(-1)
@@ -835,6 +863,8 @@ func _read_keyboards(dt: float) -> void:
 		if solo_id == "solo":
 			_read_solo(dt)
 		return
+	if players.has(HOST_ID):
+		_read_solo(dt, HOST_ID)          # the host driving on this PC: keys or a gamepad, like single player
 	for id in KEYBOARD:
 		if not players.has(id):
 			continue
@@ -858,11 +888,11 @@ func _read_keyboards(dt: float) -> void:
 
 ## Single player: WASD or arrow keys + Space, or a gamepad (left stick,
 ## right trigger = gas, left trigger = brake, A/B = handbrake).
-func _read_solo(dt: float) -> void:
-	if not players.has("solo"):
+func _read_solo(dt: float, id := "solo") -> void:
+	if not players.has(id):
 		return
-	var car: DriftCar = players.solo.car
-	var st: Dictionary = _kb_state.get("solo", {"steer": 0.0, "throttle": 0.0, "brake": 0.0})
+	var car: DriftCar = players[id].car
+	var st: Dictionary = _kb_state.get(id, {"steer": 0.0, "throttle": 0.0, "brake": 0.0})
 	var key := func(a: Key, b: Key) -> bool: return Input.is_physical_key_pressed(a) or Input.is_physical_key_pressed(b)
 	var dir := (1.0 if key.call(KEY_A, KEY_LEFT) else 0.0) - (1.0 if key.call(KEY_D, KEY_RIGHT) else 0.0)
 	var pad_x := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
@@ -877,7 +907,7 @@ func _read_solo(dt: float) -> void:
 		st.steer = rad_to_deg(car.steer_angle) / car.max_steer_deg
 	st.throttle = move_toward(st.throttle, 1.0 if key.call(KEY_W, KEY_UP) else 0.0, 4.0 * dt)
 	st.brake = move_toward(st.brake, 1.0 if key.call(KEY_S, KEY_DOWN) else 0.0, 6.0 * dt)
-	_kb_state["solo"] = st
+	_kb_state[id] = st
 	var gas := maxf(st.throttle, Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT))
 	var brake := maxf(st.brake, Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT))
 	var hand := Input.is_physical_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_A) \
@@ -977,13 +1007,13 @@ func _update_hud() -> void:
 	_callout_t = maxf(0.0, _callout_t - get_process_delta_time())
 	_callout.visible = _callout_t > 0.0 and state == State.RACE
 	_callout.modulate.a = clampf(_callout_t / 0.5, 0.0, 1.0)
-	_shot_label.text = director.caption() if state == State.RACE and not $Camera.manual else ""
+	_shot_label.text = director.caption() if state == State.RACE and not $Camera.manual and local_car() == null else ""
 	_shot_label.visible = _shot_label.text != ""
 	_end_label.visible = state == State.RACE and end_left >= 0.0
 	if _end_label.visible:
 		_end_label.text = "Race ends in %d" % ceili(end_left)
 	_options_btn.visible = mode == "multi" and not chrome_visible and state != State.RESULTS
-	_view_bar.visible = mode == "multi" and state == State.RACE
+	_view_bar.visible = mode == "multi" and state == State.RACE and local_car() == null   # not while driving here
 	_angle_bar.visible = _view_bar.visible and get("view3d") != null
 	if _angle_bar.visible:
 		var cur := director.angle_pick if director.angle_pick in _angle_btns else ""
@@ -1045,9 +1075,7 @@ var _tach: Tachometer
 var _engine: EngineAudio
 
 func _update_tach_and_sound(dt: float) -> void:
-	var car: DriftCar = null
-	if mode == "single" and solo_id != "" and players.has(solo_id):
-		car = players[solo_id].car
+	var car: DriftCar = local_car()
 	_tach.visible = car != null
 	if car == null:
 		_engine.stop()
@@ -1207,6 +1235,8 @@ func _build_controls() -> void:
 	_walls_button = _add_button("Walls: on", func(): toggle_walls())
 	_multi_only.append(_walls_button)
 	_start_button = _add_button("Start race", _on_start_pressed)
+	_drive_button = _add_button("Drive here", toggle_host_drive)
+	_multi_only.append(_drive_button)
 	_multi_only.append(_add_button("Track editor", func(): $Editor.open(track)))
 	_add_button("Menu", back_to_menu)
 
@@ -1427,6 +1457,8 @@ func _update_controls() -> void:
 		b.disabled = track != null and (track.open or track.fixed_laps > 0)
 		b.modulate.a = 0.0 if b.disabled else 1.0
 	_start_button.text = "Stop race" if state == State.COUNTDOWN or state == State.RACE else "Start race"
+	if _drive_button:
+		_drive_button.text = "Stop driving" if players.has(HOST_ID) else "Drive here"
 	if mode == "single":
 		_start_button.text = "Restart"
 	var has_walls := track != null and track.walls > 0.0

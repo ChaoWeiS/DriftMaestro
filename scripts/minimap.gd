@@ -103,7 +103,7 @@ func _draw() -> void:
 	var mine: DriftCar = _followed()            # on the TV: the car the camera is on, picked out
 	for id in game.players:
 		var car: DriftCar = game.players[id].car
-		if game.mode == "single" and id == game.solo_id:
+		if game.has_method("local_car") and car == game.local_car():
 			mine = car
 		if car == mine:
 			continue
@@ -121,8 +121,8 @@ func _draw() -> void:
 func _focus() -> DriftCar:
 	if game.players.is_empty():
 		return null
-	if game.mode == "single" and game.players.has(game.solo_id):
-		return game.players[game.solo_id].car
+	if game.has_method("local_car") and game.local_car() != null:     # the car driven on this screen
+		return game.local_car()
 	var followed := _followed()
 	if followed:
 		return followed
