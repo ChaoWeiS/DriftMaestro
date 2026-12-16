@@ -807,7 +807,9 @@ $('go').onclick = () => {
   $('err').textContent = '';
   openGarage($('join'), 'JOIN RACE', () => {
     closeGarage($('join'));
-    if (mode === 'tilt') startTilt();     // must start from this tap (iPhones ask for permission)
+    // must start from this tap (iPhones ask for permission). Tilt steers with it; the sideways wheel
+    // needs it too: an iPhone can't hold landscape, so we turn the dashboard ourselves, by which way up it is
+    if (landscape()) startTilt();
     setMode(mode);
     if (mode === 'tilt') openCalib();     // quick level / left / right setup every time you join with tilt
     goFullscreen();
@@ -846,7 +848,7 @@ function setMode(m) {
 }
 function switchMode() {
   const next = MODES[(MODES.indexOf(mode) + 1) % MODES.length];
-  if (next === 'tilt') startTilt();
+  if (next === 'tilt' || next === 'wheelL') startTilt();
   setMode(next);
   if (next === 'tilt' && !cal) openCalib();
 }
@@ -1076,7 +1078,7 @@ $('practiceGo').onclick = async () => {
   myName = $('name').value.trim() || 'You';
   openGarage($('practice'), 'START', () => {
     closeGarage();
-    if (mode === 'tilt') startTilt();
+    if (landscape()) startTilt();
     EngineSound.start(mySpec);
     startPractice(data);
   });
