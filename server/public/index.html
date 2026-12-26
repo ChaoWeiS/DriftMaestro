@@ -257,13 +257,13 @@
   <button id="go">Next</button>
   <div class="err" id="err"></div>
   <button id="joinBack" class="ghost">Back</button>
-  <a id="join3d" href="#">Or drive in 3D on this phone (beta): its own 3D view, wheel or tilt</a>
+  <a id="join3d" href="#">Or drive in 3D on this phone (beta): its own 3D view, wheel or phone steering</a>
   </div>
 </div>
 
 <div id="practice" class="hidden">
   <h2>Practice on this phone</h2>
-  <p>Pick a track. Wheel or Tilt is set on the previous screen.</p>
+  <p>Pick a track. Wheel or Phone steering is set on the previous screen.</p>
   <div id="trackList"></div>
   <div class="lapsRow"><button id="lapsMinus">−</button><span id="lapsText">3 laps</span><button id="lapsPlus">+</button></div>
   <div class="lapsRow"><button id="practiceBack" class="ghost">Back</button><button id="practiceGo">Start</button></div>
@@ -277,7 +277,7 @@
     <div id="modes">
       <button data-mode="wheel"><b>Wheel</b><small>Hold upright. Turn the wheel with your thumb.</small></button>
       <button data-mode="wheelL"><b>Wheel, sideways</b><small>Hold sideways. Wheel on the left, pedals on the right.</small></button>
-      <button data-mode="tilt"><b>Tilt</b><small>Hold sideways. Tilt the phone to steer.</small></button>
+      <button data-mode="tilt"><b>Phone steering</b><small>Hold the phone sideways and turn it like a steering wheel.</small></button>
     </div>
     <div class="gNav"><button class="ghost" data-back>Back</button><button class="main" id="gNext">Next</button></div>
   </div>
@@ -324,8 +324,8 @@
     <button id="menuBtn" aria-label="Menu">☰</button>
     <div id="menu" class="hidden">
       <button id="mFull">Full screen</button>
-      <button id="mMode">Switch to Tilt</button>
-      <button id="mCal">Calibrate tilt</button>
+      <button id="mMode">Switch to Phone steering</button>
+      <button id="mCal">Set up phone steering</button>
       <button id="mSound">Sound: on</button>
       <button id="mLeave">Leave game</button>
       <button id="mClose">Close</button>
@@ -346,7 +346,7 @@
   <!-- Tilt calibration: level, full left, full right -->
   <div id="calib" class="hidden">
     <div id="calibDots"><i></i><i></i><i></i><i></i></div>
-    <h2 id="calibTitle">Set up tilt steering</h2>
+    <h2 id="calibTitle">Set up phone steering</h2>
     <p id="calibStep"></p>
     <img id="calibWheel" src="wheel.png" alt="" draggable="false">
     <div id="calibHint"></div>
@@ -387,7 +387,7 @@ let paint = '#ffc21a';
 const MODES = ['wheel', 'wheelL', 'tilt'];   // wheel upright, wheel sideways (landscape), tilt (landscape)
 let mode = MODES.includes(localStorage.getItem('dm_mode')) ? localStorage.getItem('dm_mode') : 'wheel';
 const landscape = () => mode === 'tilt' || mode === 'wheelL';
-const MODE_NAMES = { wheel: 'Wheel', wheelL: 'Wheel (sideways)', tilt: 'Tilt' };
+const MODE_NAMES = { wheel: 'Wheel', wheelL: 'Wheel (sideways)', tilt: 'Phone steering' };
 
 // ------------------------------------------------------------------ garage: controls -> car -> tuning -> go
 let carsData = null;
@@ -967,7 +967,7 @@ $('calibSkip').onclick = () => {
 };
 $('calibNext').onclick = () => {
   if (calibStep === 3) { closeCalib(); return; }         // Done
-  if (!tiltSeen) { $('calibHint').textContent = 'No tilt readings yet: is this the online (https) game?'; return; }
+  if (!tiltSeen) { $('calibHint').textContent = 'No readings from the phone yet: is this the online (https) game?'; return; }
   calibVals.push(tiltRaw);
   $('calibHint').textContent = '';
   if (calibStep < 2) { calibStep++; showCalibStep(); return; }
@@ -984,18 +984,18 @@ $('calibNext').onclick = () => {
 
 function startTilt() {
   if (tiltListening) {   // already running (switching back to tilt): just check readings still arrive
-    if (!tiltSeen) setTimeout(() => { if (!tiltSeen && mode === 'tilt') tiltProblem('No tilt readings. Using the wheel instead.'); }, 2500);
+    if (!tiltSeen) setTimeout(() => { if (!tiltSeen && mode === 'tilt') tiltProblem('No readings from the phone. Using the wheel instead.'); }, 2500);
     return;
   }
   if (!window.isSecureContext) {
-    tiltProblem('Tilt steering only works on the online (https) game. Using the wheel instead.');
+    tiltProblem('Phone steering only works on the online (https) game. Using the wheel instead.');
     return;
   }
   const listen = () => {
     if (tiltListening) return;
     tiltListening = true;
     addEventListener('devicemotion', onMotion);
-    setTimeout(() => { if (!tiltSeen && mode === 'tilt') tiltProblem('No tilt readings (sensor missing or motion access blocked). Using the wheel instead.'); }, 2500);
+    setTimeout(() => { if (!tiltSeen && mode === 'tilt') tiltProblem('No readings from the phone (sensor missing or motion access blocked). Using the wheel instead.'); }, 2500);
   };
   // iPhones (and some newer browsers) ask for permission first; whatever the answer,
   // we listen, and only give up if no tilt readings actually arrive.

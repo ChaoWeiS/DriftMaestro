@@ -159,7 +159,7 @@ func _ready() -> void:
 	_wheel_button = _small(_controls_row, "Phone: Wheel", func():
 		_ctl = "wheel"
 		_update_setup())
-	_tilt_button = _small(_controls_row, "Phone: Tilt", func():
+	_tilt_button = _small(_controls_row, "Phone: Steering", func():
 		_ctl = "tilt"
 		_update_setup())
 
