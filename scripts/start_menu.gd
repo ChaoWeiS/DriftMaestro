@@ -156,10 +156,10 @@ func _ready() -> void:
 	_keys_button = _small(_controls_row, "Keyboard / gamepad", func():
 		_ctl = ""
 		_update_setup())
-	_wheel_button = _small(_controls_row, "Phone: Wheel", func():
+	_wheel_button = _small(_controls_row, "Finger steering", func():
 		_ctl = "wheel"
 		_update_setup())
-	_tilt_button = _small(_controls_row, "Phone: Steering", func():
+	_tilt_button = _small(_controls_row, "Phone steering", func():
 		_ctl = "tilt"
 		_update_setup())
 

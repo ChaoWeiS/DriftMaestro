@@ -263,7 +263,7 @@
 
 <div id="practice" class="hidden">
   <h2>Practice on this phone</h2>
-  <p>Pick a track. Wheel or Phone steering is set on the previous screen.</p>
+  <p>Pick a track. Finger or Phone steering is set on the previous screen.</p>
   <div id="trackList"></div>
   <div class="lapsRow"><button id="lapsMinus">−</button><span id="lapsText">3 laps</span><button id="lapsPlus">+</button></div>
   <div class="lapsRow"><button id="practiceBack" class="ghost">Back</button><button id="practiceGo">Start</button></div>
@@ -275,8 +275,8 @@
   <div id="gControls" class="gStep">
     <h2>How do you want to steer?</h2>
     <div id="modes">
-      <button data-mode="wheel"><b>Wheel</b><small>Hold upright. Turn the wheel with your thumb.</small></button>
-      <button data-mode="wheelL"><b>Wheel, sideways</b><small>Hold sideways. Wheel on the left, pedals on the right.</small></button>
+      <button data-mode="wheel"><b>Finger steering</b><small>Hold upright. Turn the on-screen wheel with your thumb.</small></button>
+      <button data-mode="wheelL"><b>Finger steering, sideways</b><small>Hold sideways. Wheel on the left, pedals on the right.</small></button>
       <button data-mode="tilt"><b>Phone steering</b><small>Hold the phone sideways and turn it like a steering wheel.</small></button>
     </div>
     <div class="gNav"><button class="ghost" data-back>Back</button><button class="main" id="gNext">Next</button></div>
@@ -387,7 +387,7 @@ let paint = '#ffc21a';
 const MODES = ['wheel', 'wheelL', 'tilt'];   // wheel upright, wheel sideways (landscape), tilt (landscape)
 let mode = MODES.includes(localStorage.getItem('dm_mode')) ? localStorage.getItem('dm_mode') : 'wheel';
 const landscape = () => mode === 'tilt' || mode === 'wheelL';
-const MODE_NAMES = { wheel: 'Wheel', wheelL: 'Wheel (sideways)', tilt: 'Phone steering' };
+const MODE_NAMES = { wheel: 'Finger steering', wheelL: 'Finger steering (sideways)', tilt: 'Phone steering' };
 
 // ------------------------------------------------------------------ garage: controls -> car -> tuning -> go
 let carsData = null;
