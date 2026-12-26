@@ -197,9 +197,9 @@ func _layout_buttons() -> void:
 	var y := s.y * 0.03
 	var x := s.x * 0.28
 	_buttons = {
-		"mode": Rect2(Vector2(x, y), Vector2(bh * 2.4, bh)),
-		"camera": Rect2(Vector2(x + bh * 2.4 + 8, y), Vector2(bh * 2.1, bh)),
-		"leave": Rect2(Vector2(x + bh * 4.5 + 16, y), Vector2(bh * 1.8, bh)),
+		"mode": Rect2(Vector2(x, y), Vector2(bh * 4.0, bh)),            # "Use Phone steering"
+		"camera": Rect2(Vector2(x + bh * 4.0 + 8, y), Vector2(bh * 2.1, bh)),
+		"leave": Rect2(Vector2(x + bh * 6.1 + 16, y), Vector2(bh * 1.8, bh)),
 		"start": Rect2(Vector2(s.x * 0.5 - bh * 2.0, s.y * 0.2), Vector2(bh * 4.0, bh * 1.3)),
 	}
 
@@ -241,7 +241,7 @@ func _draw() -> void:
 		if k == "start" and not show_start:
 			continue
 		var b: Rect2 = _buttons[k]
-		var txt := {"mode": "Tilt" if mode == "wheel" else "Wheel", "camera": "Camera", "start": "Start race", "leave": "Leave"}[k] as String
+		var txt := {"mode": "Phone steering" if mode == "wheel" else "Finger steering", "camera": "Camera", "start": "Start race", "leave": "Leave"}[k] as String
 		if k == "mode":
 			txt = "Use " + txt
 		draw_rect(b, Color(1.0, 0.76, 0.1, 0.95) if k == "start" else Color(0.1, 0.11, 0.13, 0.55), true)
@@ -250,7 +250,7 @@ func _draw() -> void:
 	if _sz().y > _sz().x:
 		draw_string(font, Vector2(0, _sz().y * 0.45), "Turn your phone sideways", HORIZONTAL_ALIGNMENT_CENTER, _sz().x, fs * 2, Color(1, 0.85, 0.5))
 	if mode == "tilt" and not _tilt_seen:
-		draw_string(font, Vector2(0, _sz().y * 0.3), "Tap the screen to allow motion, then tilt to steer", HORIZONTAL_ALIGNMENT_CENTER, _sz().x, fs, Color(1, 0.85, 0.5))
+		draw_string(font, Vector2(0, _sz().y * 0.3), "Tap the screen to allow motion, then turn the phone to steer", HORIZONTAL_ALIGNMENT_CENTER, _sz().x, fs, Color(1, 0.85, 0.5))
 
 
 # ------------------------------------------------------------------ touches

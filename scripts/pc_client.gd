@@ -257,7 +257,7 @@ func _touch_mode() -> void:
 	_touch_on = true
 	_view.light = true
 	get_viewport().scaling_3d_scale = 0.7          # draw the 3D at 70% and stretch it: phones are slower
-	_sub.text = "Join a race running on a TV: enter the room code shown on the TV.\nSteer with the on-screen wheel, or tilt the phone (hold it sideways)."
+	_sub.text = "Join a race running on a TV: enter the room code shown on the TV.\nFinger steering (the on-screen wheel) or phone steering: turn the phone like a steering wheel (hold it sideways)."
 	_title.text = "Drive from this phone"
 	get_tree().root.content_scale_factor = 1.5     # bigger text and buttons on a small screen (the form scrolls)
 	if _help:
@@ -333,7 +333,7 @@ func _controls_picker(box: Control) -> void:
 	row.add_theme_constant_override("separation", 10)
 	box.add_child(row)
 	var group := ButtonGroup.new()
-	for c in [["keys", "Keyboard / gamepad"], ["wheel", "Touch wheel"], ["tilt", "Tilt"]]:
+	for c in [["keys", "Keyboard / gamepad"], ["wheel", "Finger steering"], ["tilt", "Phone steering"]]:
 		var id: String = c[0]
 		var btn := Button.new()
 		btn.toggle_mode = true
